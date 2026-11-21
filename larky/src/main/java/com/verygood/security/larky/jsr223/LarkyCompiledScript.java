@@ -9,12 +9,14 @@ import java.util.Map;
 
 import com.google.common.annotations.VisibleForTesting;
 import com.verygood.security.larky.LarkySemantics;
-import com.verygood.security.larky.parser.DefaultLarkyInterpreter;
+import com.verygood.security.larky.runtime.EvaluationMetadata;
+import com.verygood.security.larky.runtime.EvaluationSettings;
 import com.verygood.security.larky.parser.InMemMapBackedStarFile;
-import com.verygood.security.larky.parser.LarkyEvaluator;
 import com.verygood.security.larky.parser.LarkyScript;
 import com.verygood.security.larky.parser.ParsedStarFile;
 import com.verygood.security.larky.parser.StarFile;
+import com.verygood.security.larky.runtime.DefaultLarkyInterpreter;
+import com.verygood.security.larky.runtime.LarkyEvaluator;
 
 import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.Module;
@@ -207,11 +209,40 @@ public class LarkyCompiledScript extends CompiledScript {
   }
 
   /**
+   * {@inheritDoc}
+   *
+   * <p>Uses {@code bindings} as the engine scope for this evaluation. The engine's context supplies
+   * the global scope, I/O, and any evaluation settings. If it implements {@link SupportsMetadata},
+   * it receives the evaluation's metadata.
+   */
+  @Override
+  public Object eval(Bindings bindings) throws ScriptException {
+    ScriptContext engineContext = engine.getContext();
+    if (bindings == null) {
+      return eval(engineContext);
+    }
+    return evalInterpreted(engineContext, engine.globalBindings(engineContext), bindings);
+  }
+
+  /**
    * Evaluates through the Larky interpreter.
    */
-  private Object evalInterpreted(ScriptContext context, Bindings globalBindings, Bindings engineBindings)
+  private Object evalInterpreted(
+      ScriptContext context,
+      Bindings globalBindings,
+      Bindings engineBindings)
       throws LarkyEvaluationScriptException {
+    // read once, when the evaluation starts
+    final EvaluationSettings settings =
+        context instanceof LarkyScriptContext larky ? larky.getSettings() : EvaluationSettings.NONE;
+    if (context instanceof SupportsMetadata metadataContext) {
+      metadataContext.setMetadata(null);
+    }
     ParsedStarFile result;
+    EvaluationMetadata completedMetadata = null;
+    // what happened in the evaluation, for a failure whose exception carries none
+    final java.util.concurrent.atomic.AtomicReference<EvaluationMetadata> metadata =
+        new java.util.concurrent.atomic.AtomicReference<>();
 
     try {
       String source = cachedSource != null ? cachedSource : readAndClose(context.getReader());
@@ -227,11 +258,21 @@ public class LarkyCompiledScript extends CompiledScript {
             (name, text) -> files.put(name, text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
         script = new InMemMapBackedStarFile(files.buildOrThrow(), scriptName, cacheNamespace);
       }
-      final DefaultLarkyInterpreter larkyInterpreter = new DefaultLarkyInterpreter(LARKY_MODE, globalBindings, engineBindings);
-      result = larkyInterpreter.evaluate(script, context.getWriter());
+      final DefaultLarkyInterpreter larkyInterpreter =
+          new DefaultLarkyInterpreter(LARKY_MODE, settings, globalBindings, engineBindings);
+      result = larkyInterpreter.evaluate(script, engine.console(context.getWriter()), metadata::set);
+      EvaluationMetadata resultMetadata = result.metadata();
+      completedMetadata = resultMetadata != null ? resultMetadata : metadata.get();
     } catch (IOException | StarlarkEvalWrapper.Exc.RuntimeEvalException | Starlark.UncheckedEvalException |
              EvalException e) {
-      throw LarkyEvaluationScriptException.of(e);
+      LarkyEvaluationScriptException failure =
+          LarkyEvaluationScriptException.of(e).withMetadataIfAbsent(metadata.get());
+      completedMetadata = failure.metadata();
+      throw failure;
+    } finally {
+      if (context instanceof SupportsMetadata metadataContext) {
+        metadataContext.setMetadata(completedMetadata);
+      }
     }
     setBindingsValue(globalBindings, engineBindings, result.getGlobals());
     return result;
@@ -251,8 +292,8 @@ public class LarkyCompiledScript extends CompiledScript {
     for (Map.Entry<String, Object> entry : moduleGlobals.entrySet()) {
       String name = entry.getKey();
       Object value = entry.getValue();
-      // Script assignments cannot configure the host's next evaluation.
-      if (LarkyEvaluator.ORDERED_RESPONSE_HEADERS.equals(name)) {
+      // Keep host settings out of the script's binding writeback.
+      if (LarkyEvaluator.isRetiredSettingName(name)) {
         continue;
       }
       if (globalBindings != null && globalBindings.containsKey(name)) {
