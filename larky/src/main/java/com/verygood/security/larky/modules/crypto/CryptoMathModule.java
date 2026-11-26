@@ -14,6 +14,7 @@ import net.starlark.java.eval.StarlarkFloat;
 import net.starlark.java.eval.StarlarkInt;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.StarlarkValue;
+import net.starlark.java.eval.Tuple;
 import org.bouncycastle.crypto.CryptoServicesRegistrar;
 import org.bouncycastle.math.Primes;
 
@@ -23,6 +24,35 @@ public class CryptoMathModule implements StarlarkValue {
 
   public static final CryptoMathModule INSTANCE = new CryptoMathModule();
   private static final BigInteger MAX_LONG = BigInteger.valueOf(Long.MAX_VALUE);
+
+  @StarlarkMethod(name = "_prime_sieve", doc = "The first 10,000 primes.", structField = true)
+  public Tuple primeSieve() {
+    return PrimeSieve.VALUES;
+  }
+
+  private static final class PrimeSieve {
+    private static final Tuple VALUES = build();
+
+    private static Tuple build() {
+      // 104,729 is the 10,000th prime.
+      boolean[] composite = new boolean[104_730];
+      for (int prime = 2; prime * prime < composite.length; prime++) {
+        if (!composite[prime]) {
+          for (int multiple = prime * prime; multiple < composite.length; multiple += prime) {
+            composite[multiple] = true;
+          }
+        }
+      }
+      Object[] primes = new Object[10_000];
+      int index = 0;
+      for (int candidate = 2; candidate < composite.length; candidate++) {
+        if (!composite[candidate]) {
+          primes[index++] = StarlarkInt.of(candidate);
+        }
+      }
+      return Tuple.of(primes);
+    }
+  }
 
   @StarlarkMethod(name = "jacobi_number",
       doc = "Computes Jacobi(p,n).\n" +
