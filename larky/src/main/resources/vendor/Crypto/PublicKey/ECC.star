@@ -29,7 +29,6 @@
 # ===================================================================
 # Ported from pycryptodome 3.10.1-3.11.0, pinned to 3.10.1 (339259c): lib/Crypto/PublicKey/ECC.py. See larky/src/main/resources/VENDORED.md.
 load("@stdlib//binascii", binascii="binascii")
-load("@stdlib//codecs", codecs="codecs")
 load("@stdlib//collections", namedtuple="namedtuple")
 load("@stdlib//larky", larky="larky")
 load("@stdlib//operator", operator="operator")
@@ -41,14 +40,12 @@ load("@vendor//Crypto/Math/Numbers", Integer="Integer")
 load("@vendor//Crypto/PublicKey", _expand_subject_public_key_info="expand_subject_public_key_info", _create_subject_public_key_info="create_subject_public_key_info", _extract_subject_public_key_info="extract_subject_public_key_info")
 load("@vendor//Crypto/PublicKey/_openssh", import_openssh_private_generic="import_openssh_private_generic", read_bytes="read_bytes", read_string="read_string", check_padding="check_padding")
 load("@vendor//Crypto/Random", get_random_bytes="get_random_bytes")
-load("@vendor//Crypto/Random/random", getrandbits="getrandbits")
 load("@vendor//Crypto/Util/asn1", DerObjectId="DerObjectId", DerOctetString="DerOctetString", DerSequence="DerSequence", DerBitString="DerBitString")
 load("@vendor//Crypto/Util/number", bytes_to_long="bytes_to_long", long_to_bytes="long_to_bytes")
 load("@vendor//Crypto/Util/py3compat", bord="bord", tobytes="tobytes", tostr="tostr", bchr="bchr", is_string="is_string")
 load("@vendor//option/result", Error="Error", Ok="Ok", Result="Result")
 
 load("@stdlib//jcrypto", _JCrypto="jcrypto")
-load("@stdlib//binascii", hexlify="hexlify", unhexlify="unhexlify")
 
 #
 # _ec_lib = load_pycryptodome_raw_lib("Crypto.PublicKey._ec_ws", """
@@ -248,63 +245,49 @@ def EccPoint(x, y, curve="p256"):
 
 
 def _wrap_point(descriptor, curve, point):
-    self = larky.mutablestruct(__name__='EccPoint', __class__=EccPoint)
-
     def set(point):
         self._point = point._point
         return self
-    self.set = set
 
     def __eq__(point):
         return self._point == point._point
-
-    self.__eq__ = __eq__
 
     def __neg__():
         np = self.copy()
         np._point.negate()
         return np
-    self.__neg__ = __neg__
 
     def copy():
         """Return a copy of this point."""
         x, y = self.xy
         np = EccPoint(x, y, self._curve_name)
         return np
-    self.copy = copy
 
     def is_point_at_infinity():
         """``True`` if this is the point-at-infinity."""
         return self._point.is_infinity()
-    self.is_point_at_infinity = is_point_at_infinity
 
     def point_at_infinity():
         """Return the point-at-infinity for the curve this point is on."""
         return EccPoint(0, 0, self._curve_name)
-    self.point_at_infinity = point_at_infinity
 
     def _x():
         return self.xy[0]
-    self.x = larky.property(_x)
 
     def _y():
         return self.xy[1]
-    self.y = larky.property(_y)
 
     def _xy():
         xb, yb = self._point.as_tuple()
         return Integer(xb), Integer(yb)
-    self.xy = larky.property(_xy)
 
     def size_in_bytes():
         """Size of each coordinate, in bytes."""
         return (self.size_in_bits() + 7) // 8
-    self.size_in_bytes = size_in_bytes
 
     def size_in_bits():
         """Size of each coordinate, in bits."""
         return self._curve.modulus_bits
-    self.size_in_bits = size_in_bits
 
     def double():
         """Double this point (in-place operation).
@@ -314,20 +297,17 @@ def _wrap_point(descriptor, curve, point):
         """
         self._point.twice()
         return self
-    self.double = double
 
     def __iadd__(point):
         """Add a second point to this one"""
         self._point.add(point._point)
         return self
-    self.__iadd__ = __iadd__
 
     def __add__(point):
         """Return a new point, the addition of this one and another"""
         np = self.copy()
         np.__iadd__(point)
         return np
-    self.__add__ = __add__
 
     def __imul__(scalar):
         """Multiply this point by a scalar"""
@@ -335,22 +315,40 @@ def _wrap_point(descriptor, curve, point):
             return Error("ValueError: Scalar multiplication is only defined for non-negative integers").unwrap()
         self._point.multiply(operator.index(scalar))
         return self
-    self.__imul__ = __imul__
 
     def __mul__(scalar):
         """Return a new point, the scalar product of this one"""
         np = self.copy()
         np.__imul__(scalar)
         return np
-    self.__mul__ = __mul__
 
     def __rmul__(left_hand):
         return self.__mul__(left_hand)
-    self.__rmul__ = __rmul__
 
-    self._curve = descriptor
-    self._curve_name = curve
-    self._point = point
+    self = larky.mutablestruct(
+        __name__="EccPoint",
+        __class__=EccPoint,
+        set=set,
+        __eq__=__eq__,
+        __neg__=__neg__,
+        copy=copy,
+        is_point_at_infinity=is_point_at_infinity,
+        point_at_infinity=point_at_infinity,
+        x=larky.property(_x),
+        y=larky.property(_y),
+        xy=larky.property(_xy),
+        size_in_bytes=size_in_bytes,
+        size_in_bits=size_in_bits,
+        double=double,
+        __iadd__=__iadd__,
+        __add__=__add__,
+        __imul__=__imul__,
+        __mul__=__mul__,
+        __rmul__=__rmul__,
+        _curve=descriptor,
+        _curve_name=curve,
+        _point=point,
+    )
     return self
 
 

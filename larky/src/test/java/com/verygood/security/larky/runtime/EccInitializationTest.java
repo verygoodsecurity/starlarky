@@ -19,8 +19,8 @@ public class EccInitializationTest {
   public void importingEccUsesLessWork() throws Exception {
     var evaluator = newEvaluator();
     evaluator.eval(InMemMapBackedStarFile.createStarFile("import_ecc.star", LOAD));
-    // Before deferring the curve and point setup, this load took 45,056 steps.
-    assertThat(evaluator.lastMetadata().libraryInitSteps()).isLessThan(43_000L);
+    // Initializing point fields individually took 9,405 steps with lazy native curves.
+    assertThat(evaluator.lastMetadata().libraryInitSteps()).isLessThan(9_300L);
   }
 
   @Test
@@ -36,6 +36,20 @@ public class EccInitializationTest {
         """)).module();
     assertThat(result.getGlobal("all_generators_match")).isEqualTo(true);
     assertThat(result.getGlobal("same_alias")).isEqualTo(true);
+  }
+
+  @Test
+  public void generatorCopiesCanBeMutatedIndependently() throws Exception {
+    var result = newEvaluator().eval(InMemMapBackedStarFile.createStarFile("ecc_generator_copy.star", LOAD + """
+        curve = ECC.curves["P-256"]
+        def check_generator_copy():
+            generator = curve.G
+            copy = generator.copy()
+            copy.double()
+            return (copy == generator * 2, generator == ECC.EccPoint(curve.Gx, curve.Gy))
+        matches = check_generator_copy()
+        """)).module();
+    assertThat((Iterable<?>) result.getGlobal("matches")).containsExactly(true, true).inOrder();
   }
 
   @Test
