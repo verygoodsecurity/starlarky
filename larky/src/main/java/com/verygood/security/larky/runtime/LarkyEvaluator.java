@@ -590,23 +590,22 @@ public final class LarkyEvaluator {
       // To circumvent around this limitation, we create an in-memory module and just evaluate it
       // to export the methods.
       // TODO(mahmoudimus): Move this to ModuleSupplier?
-      try (Mutability mu = Mutability.create("InMemoryNativeModule")) {
-        StarlarkThread thread = StarlarkThread.createTransient(mu, evaluator.getLarkySemantics());
-        try (CurrentEvaluation ignored = CurrentEvaluation.enter(thread)) {
-          // Not Starlark.execFile, which would type-check this generated file when the
-          // semantics enable type checking (its options do not allow type syntax).
-          Starlark.execFileProgram(
-              Program.compileFile(
-                  StarlarkFile.parse(
-                      ParserInput.fromString(
-                          String.format("%1$s = _%1$s", moduleToLoad), "<builtin>"),
-                      evaluator.getStarlarkValidationOptions()),
-                  newModule),
-              newModule,
-              thread);
-        } catch (InterruptedException | EvalException | SyntaxError.Exception e) {
-          throw new StarlarkEvalWrapper.Exc.RuntimeEvalException(e, thread);
-        }
+      // This generated program only binds an existing value.
+      StarlarkThread thread =
+          StarlarkThread.createTransient(Mutability.IMMUTABLE, evaluator.getLarkySemantics());
+      try (CurrentEvaluation ignored = CurrentEvaluation.enter(thread)) {
+        // Compile directly to keep the generated file independent of script type checking.
+        Starlark.execFileProgram(
+            Program.compileFile(
+                StarlarkFile.parse(
+                    ParserInput.fromString(
+                        String.format("%1$s = _%1$s", moduleToLoad), "<builtin>"),
+                    evaluator.getStarlarkValidationOptions()),
+                newModule),
+            newModule,
+            thread);
+      } catch (InterruptedException | EvalException | SyntaxError.Exception e) {
+        throw new StarlarkEvalWrapper.Exc.RuntimeEvalException(e, thread);
       }
       return newModule;
     }
