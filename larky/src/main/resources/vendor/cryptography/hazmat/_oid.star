@@ -53,50 +53,40 @@ def _validate_oid(dotted_string):
 
 # The shipped literals below are checked through ObjectIdentifier by OidConstantsTest.
 # Their values are still constructed in the current evaluation.
-def _from_validated_oid(dotted_string):
-    self = larky.mutablestruct(__name__='ObjectIdentifier', __class__=ObjectIdentifier)
-    self._dotted_string = dotted_string
-
+def _from_validated_oid(dotted):
     def __eq__(other):
         if not types.is_instance(other, ObjectIdentifier):
             return NotImplemented
-
-        # `self` is the mutable struct, which lacks the `dotted_string`
-        # property; the returned (hashable) struct carries `_dotted_string`.
-        return self._dotted_string == other._dotted_string
-    self.__eq__ = __eq__
+        return dotted == other._dotted_string
 
     def __ne__(other):
-        return not self.__eq__(other)
-    self.__ne__ = __ne__
-
-    def __repr__():
-        return "<ObjectIdentifier(oid={}, name={})>".format(
-            self.dotted_string, self._name
-        )
-    self.__repr__ = __repr__
+        return not __eq__(other)
 
     def __hash__():
-        return hash(self._dotted_string)
-    self.__hash__ = __hash__
-
-    self._hashable = None
+        return hash(dotted)
 
     def _name():
-        return _OID_NAMES.get(self._hashable, "Unknown OID")
+        return _OID_NAMES.get(identifier, "Unknown OID")
 
     def dotted_string():
-        return self._dotted_string
+        return dotted
 
-    # hashable
-    self._hashable = larky.struct(
-        _name=larky.property(_name),
+    def __repr__():
+        return "<ObjectIdentifier(oid={}, name={})>".format(dotted, _name())
+
+    identifier = larky.struct(
+        __name__='ObjectIdentifier',
+        __class__=ObjectIdentifier,
+        __eq__=__eq__,
+        __ne__=__ne__,
+        __hash__=__hash__,
+        __repr__=__repr__,
+        _dotted_string=dotted,
         dotted_string=larky.property(dotted_string),
-        **self.__dict__
+        _name=larky.property(_name),
+        _hashable=None,
     )
-    return self._hashable
-    # self._name = larky.property(_name)
-    # self.dotted_string = larky.property(dotted_string)
+    return identifier
 
 
 ExtensionOID = larky.struct(

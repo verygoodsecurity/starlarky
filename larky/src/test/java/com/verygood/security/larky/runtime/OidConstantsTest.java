@@ -51,8 +51,35 @@ public class OidConstantsTest {
     var first = evaluator.eval(file).module();
     var second = newEvaluator().eval(file).module();
     assertThat(first.getGlobal("common_name")).isNotSameInstanceAs(second.getGlobal("common_name"));
-    // Revalidating every shipped OID takes over 44,000 steps in this fixture.
-    assertThat(evaluator.lastMetadata().libraryInitSteps()).isLessThan(30_000L);
+    // Constructing the constants through a mutable staging struct took 10,025 steps.
+    assertThat(evaluator.lastMetadata().libraryInitSteps()).isLessThan(9_000L);
+  }
+
+  @Test
+  public void parsedOidsWorkAsKeysAndExposeTheirNames() throws Exception {
+    var evaluator = newEvaluator();
+    var result = evaluator.eval(InMemMapBackedStarFile.createStarFile("oid_keys.star", LOAD + """
+        known = oid.ObjectIdentifier("2.5.4.3")
+        unknown = oid.ObjectIdentifier("2.999")
+        constant = oid.NameOID.COMMON_NAME
+        result = (known == constant, known != unknown, known.__hash__() == constant.__hash__(),
+                  known.dotted_string.get(), oid._OID_NAMES[known],
+                  known._name.get(), unknown._name.get())
+        """));
+    assertThat((Iterable<?>) result.module().getGlobal("result")).containsExactly(
+        true, true, true, "2.5.4.3", "commonName", "commonName", "Unknown OID").inOrder();
+  }
+
+  @Test
+  public void reprUsesDottedStringAndName() throws Exception {
+    var result = newEvaluator().eval(InMemMapBackedStarFile.createStarFile("oid_repr.star", LOAD + """
+        known = repr(oid.NameOID.COMMON_NAME)
+        unknown = repr(oid.ObjectIdentifier("2.999"))
+        """));
+    assertThat(result.module().getGlobal("known"))
+        .isEqualTo("<ObjectIdentifier(oid=2.5.4.3, name=commonName)>");
+    assertThat(result.module().getGlobal("unknown"))
+        .isEqualTo("<ObjectIdentifier(oid=2.999, name=Unknown OID)>");
   }
 
   @Test
