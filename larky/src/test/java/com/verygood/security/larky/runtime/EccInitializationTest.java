@@ -1,0 +1,62 @@
+package com.verygood.security.larky.runtime;
+
+import static com.google.common.truth.Truth.assertThat;
+
+import com.verygood.security.larky.console.testing.TestingConsole;
+import com.verygood.security.larky.modules.crypto.PublicKey.ECC.LarkyECCurve;
+import com.verygood.security.larky.parser.InMemMapBackedStarFile;
+import com.verygood.security.larky.parser.LarkyScript;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.bouncycastle.math.ec.custom.sec.SecP256R1Curve;
+import org.junit.Test;
+
+public class EccInitializationTest {
+  private static final String LOAD = """
+      load("@vendor//Crypto/PublicKey/ECC", "ECC")
+      """;
+
+  @Test
+  public void importingEccUsesLessWork() throws Exception {
+    var evaluator = newEvaluator();
+    evaluator.eval(InMemMapBackedStarFile.createStarFile("import_ecc.star", LOAD));
+    // Before deferring the curve and point setup, this load took 45,056 steps.
+    assertThat(evaluator.lastMetadata().libraryInitSteps()).isLessThan(43_000L);
+  }
+
+  @Test
+  public void eachCurveExposesItsGeneratorAndAliases() throws Exception {
+    var evaluator = newEvaluator();
+    var result = evaluator.eval(InMemMapBackedStarFile.createStarFile("ecc_curves.star", LOAD + """
+        names = ["secp256k1", "p256", "p384", "p521"]
+        def generator_matches(name):
+            curve = ECC.curves[name]
+            return curve.G == ECC.EccPoint(curve.Gx, curve.Gy, name)
+        all_generators_match = all([generator_matches(name) for name in names])
+        same_alias = id(ECC.curves["P-256"]) == id(ECC.curves["secp256r1"])
+        """)).module();
+    assertThat(result.getGlobal("all_generators_match")).isEqualTo(true);
+    assertThat(result.getGlobal("same_alias")).isEqualTo(true);
+  }
+
+  @Test
+  public void generatorDefersNativeCurveCreationUntilUse() throws Exception {
+    var constructions = new AtomicInteger();
+    var curve = new LarkyECCurve(() -> {
+      constructions.incrementAndGet();
+      return new SecP256R1Curve();
+    }, "secp256r1");
+    var first = curve.generator();
+    var second = curve.generator();
+    assertThat(constructions.get()).isEqualTo(0);
+
+    assertThat((Object) first.asTuple()).isEqualTo(second.asTuple());
+    assertThat(constructions.get()).isEqualTo(1);
+    first.twice();
+    assertThat((Object) first.asTuple()).isNotEqualTo(second.asTuple());
+  }
+
+  private static LarkyEvaluator newEvaluator() {
+    var script = new LarkyScript(LarkyScript.StarlarkMode.STRICT);
+    return new LarkyEvaluator(script, script.getModuleSet(), new TestingConsole(), new ModuleCache(false));
+  }
+}
