@@ -39,10 +39,35 @@ load("@vendor//option/result", Result="Result", Ok="Ok", Error="Error")
 _implementation = {"library": "jdk", "api": "starlarky"}
 
 
-def _Integer(value):
-    """A class to model a natural integer (including zero)"""
-    self = None # will be re-defined
+def _integer_eq(self, term):
+    if term == None:
+        return False
+    term = operator.index(term)
+    return self._value == term
 
+
+def _integer_lt(self, term):
+    if term == None:
+        return False
+    term = operator.index(term)
+    return self._value < term
+
+
+def _integer_le(self, term):
+    return _integer_lt(self, term) or _integer_eq(self, term)
+
+
+def _integer_size_in_bits(self):
+    if self._value < 0:
+        fail('ValueError: Conversion only valid for non-negative numbers')
+
+    if self._value == 0:
+        return 1
+
+    return _JCrypto.Math.bit_length(self._value)
+
+
+def _integer_methods(self):
     # Conversions
     def __int__():
         return self._value
@@ -52,7 +77,7 @@ def _Integer(value):
         return int(self._value)
 
     def __str__():
-        return str(__int__())
+        return str(self._value)
 
     def __repr__():
         return "%s(_value=%s)" % (self.__name__, self.__index__())
@@ -70,28 +95,22 @@ def _Integer(value):
 
     # Rich comparisons
     def __eq__(term):
-        if term == None:
-            return False
-        term = operator.index(term)
-        return self._value == term
+        return _integer_eq(self, term)
 
     def __lt__(term):
-        if term == None:
-            return False
-        term = operator.index(term)
-        return self._value < term
+        return _integer_lt(self, term)
 
     def __ne__(term):
-        return not __eq__(term)
+        return not _integer_eq(self, term)
 
     def __le__(term):
-        return __lt__(term) or __eq__(term)
+        return _integer_le(self, term)
 
     def __gt__(term):
-        return not __le__(term)
+        return not _integer_le(self, term)
 
     def __ge__(term):
-        return not __lt__(term)
+        return not _integer_lt(self, term)
 
     def __nonzero__():
         return self._value != 0
@@ -231,25 +250,10 @@ def _Integer(value):
         return (self._value & 1) == 0
 
     def size_in_bits():
-        if self._value < 0:
-            fail('ValueError: Conversion only valid for non-negative numbers')
-
-        if self._value == 0:
-            return 1
-
-        return _JCrypto.Math.bit_length(self._value)
-        # bit_size = 0
-        # tmp = self._value
-        # for _while_ in larky.while_true():
-        #     if not tmp:
-        #         break
-        #     tmp >>= 1
-        #     bit_size += 1
-        #
-        # return bit_size
+        return _integer_size_in_bits(self)
 
     def size_in_bytes():
-        return (size_in_bits() - 1) // 8 + 1
+        return (_integer_size_in_bits(self) - 1) // 8 + 1
 
     def is_perfect_square():
         if self._value < 0:
@@ -366,64 +370,67 @@ def _Integer(value):
         # # Step 8
         # return s * self.jacobi_symbol(n1, a1)
 
-    def __init__(value):
-        if types.is_float(value):
-            fail('ValueError("A floating point type is not a natural number")')
-        if hasattr(value, '_value'):
-            value = value._value
-        return larky.mutablestruct(
-            __name__='Integer',
-            __class__=_Integer,
-            _value=value,
-            __int__=__int__,
-            __index__=__index__,
-            __str__=__str__,
-            __repr__=__repr__,
-            to_bytes=to_bytes,
-            from_bytes=from_bytes,
-            __eq__=__eq__,
-            __lt__=__lt__,
-            __ne__=__ne__,
-            __le__=__le__,
-            __gt__=__gt__,
-            __ge__=__ge__,
-            __nonzero__=__nonzero__,
-            __bool__=__bool__,
-            is_negative=is_negative,
-            __add__=__add__,
-            __sub__=__sub__,
-            __mul__=__mul__,
-            __floordiv__=__floordiv__,
-            __mod__=__mod__,
-            inplace_pow=inplace_pow,
-            __pow__=__pow__,
-            __abs__=__abs__,
-            sqrt=sqrt,
-            __iadd__=__iadd__,
-            __isub__=__isub__,
-            __imul__=__imul__,
-            __imod__=__imod__,
-            __and__=__and__,
-            __or__=__or__,
-            __rshift__=__rshift__,
-            __lshift__=__lshift__,
-            get_bit=get_bit,
-            is_odd=is_odd,
-            is_even=is_even,
-            size_in_bits=size_in_bits,
-            size_in_bytes=size_in_bytes,
-            is_perfect_square=is_perfect_square,
-            fail_if_divisible_by=fail_if_divisible_by,
-            multiply_accumulate=multiply_accumulate,
-            set=set,
-            inplace_inverse=inplace_inverse,
-            inverse=inverse,
-            gcd=gcd,
-            lcm=lcm,
-            jacobi_symbol=jacobi_symbol,
-        )
-    self = __init__(value)
-    return self
+    return {
+        "__int__": __int__,
+        "__index__": __index__,
+        "__str__": __str__,
+        "__repr__": __repr__,
+        "to_bytes": to_bytes,
+        "from_bytes": from_bytes,
+        "__eq__": __eq__,
+        "__lt__": __lt__,
+        "__ne__": __ne__,
+        "__le__": __le__,
+        "__gt__": __gt__,
+        "__ge__": __ge__,
+        "__nonzero__": __nonzero__,
+        "__bool__": __bool__,
+        "is_negative": is_negative,
+        "__add__": __add__,
+        "__sub__": __sub__,
+        "__mul__": __mul__,
+        "__floordiv__": __floordiv__,
+        "__mod__": __mod__,
+        "inplace_pow": inplace_pow,
+        "__pow__": __pow__,
+        "__abs__": __abs__,
+        "sqrt": sqrt,
+        "__iadd__": __iadd__,
+        "__isub__": __isub__,
+        "__imul__": __imul__,
+        "__imod__": __imod__,
+        "__and__": __and__,
+        "__or__": __or__,
+        "__rshift__": __rshift__,
+        "__lshift__": __lshift__,
+        "get_bit": get_bit,
+        "is_odd": is_odd,
+        "is_even": is_even,
+        "size_in_bits": size_in_bits,
+        "size_in_bytes": size_in_bytes,
+        "is_perfect_square": is_perfect_square,
+        "fail_if_divisible_by": fail_if_divisible_by,
+        "multiply_accumulate": multiply_accumulate,
+        "set": set,
+        "inplace_inverse": inplace_inverse,
+        "inverse": inverse,
+        "gcd": gcd,
+        "lcm": lcm,
+        "jacobi_symbol": jacobi_symbol,
+    }
+
+
+# The factory binds the shared methods to a receiver when an attribute is read.
+_new_integer = _mutablestruct_factory(_integer_methods(None))
+
+
+def _Integer(value):
+    """A class to model a natural integer (including zero)"""
+    if types.is_float(value):
+        fail('ValueError("A floating point type is not a natural number")')
+    if hasattr(value, "_value"):
+        value = value._value
+    return _new_integer(__name__="Integer", __class__=_Integer, _value=value)
 
 
 def _jacobi_symbol(a, n):

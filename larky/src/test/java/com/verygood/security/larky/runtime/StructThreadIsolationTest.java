@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.starlark.java.eval.Dict;
 import net.starlark.java.eval.EvalException;
+import net.starlark.java.eval.StarlarkEvalWrapper;
 import net.starlark.java.eval.Mutability;
 import net.starlark.java.eval.Starlark;
 import net.starlark.java.eval.StarlarkCallable;
@@ -76,6 +77,16 @@ public class StructThreadIsolationTest {
 
   private static Object global(ParsedStarFile parsed, String name) {
     return parsed.getGlobalEnvironmentVariable(name, Object.class);
+  }
+
+  @Test
+  public void structFactoryRejectsMethodsFromAnotherModule() {
+    var error = assertThrows(StarlarkEvalWrapper.Exc.RuntimeEvalException.class,
+        () -> StarlarkInteropTest.evaluate("""
+        load("@vendor//Crypto/Math/Numbers", "Integer")
+        factory = _mutablestruct_factory({"size": Integer(1).size_in_bytes})
+        """, null));
+    assertThat(error).hasMessageThat().contains("struct methods must be defined in the calling module");
   }
 
   @Test

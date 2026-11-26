@@ -1,21 +1,28 @@
 package com.verygood.security.larky.modules.types.structs;
 
+import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.Sets;
 import com.verygood.security.larky.modules.types.Property;
 import com.verygood.security.larky.modules.types.PyProtocols;
 import com.verygood.security.larky.runtime.CurrentEvaluation;
+import java.util.AbstractMap;
+import java.util.IdentityHashMap;
+import java.util.Map;
+import java.util.Set;
 
 import net.starlark.java.annot.StarlarkMethod;
 import net.starlark.java.eval.Dict;
 import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.Mutability;
 import net.starlark.java.eval.Starlark;
+import net.starlark.java.eval.StarlarkCallable;
 import net.starlark.java.eval.StarlarkEvalWrapper;
+import net.starlark.java.eval.StarlarkFunction;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.StarlarkSemantics;
+import net.starlark.java.eval.Tuple;
 
 import org.jetbrains.annotations.Nullable;
-
-import lombok.SneakyThrows;
 
 class MutableStruct extends SimpleStruct {
   // The struct's own freeze state: the Mutability of the thread that created it. Not the thread.
@@ -24,6 +31,12 @@ class MutableStruct extends SimpleStruct {
   MutableStruct(Dict<String, Object> fields, Mutability mutability) {
     super(fields);
     this.mutability = mutability;
+  }
+
+  private MutableStruct(MethodFields fields, Mutability mutability) {
+    super(fields);
+    this.mutability = mutability;
+    fields.receiver = this;
   }
 
   @Override
@@ -73,7 +86,9 @@ class MutableStruct extends SimpleStruct {
     if (field == null
           || !Property.class.isAssignableFrom(field.getClass())
           || Property.class.isAssignableFrom(value.getClass())) {
-      ((Dict<String, Object>) fields).putEntry(name, value);
+      Dict<String, Object> instanceFields = fields instanceof MethodFields wrapped
+          ? wrapped.instanceFields : (Dict<String, Object>) fields;
+      instanceFields.putEntry(name, value);
       return;
     }
 
@@ -85,17 +100,83 @@ class MutableStruct extends SimpleStruct {
     }
   }
 
-  @SneakyThrows
   @Override
   public String toString() {
     String result;
     if (this.fields.containsKey("data")) {
       result = this.fields.get("data").toString();
     } else {
-      Dict<String, Object> d = Dict.cast(this.fields, String.class, Object.class, "cast");
-      result = Starlark.repr(d, StarlarkSemantics.DEFAULT);
+      Object dict = fields instanceof MethodFields ? Dict.immutableCopyOf(fields) : fields;
+      result = Starlark.repr(dict, StarlarkSemantics.DEFAULT);
     }
     return result;
+  }
+
+  /** Shares method definitions across instances. Instance fields can shadow a method. */
+  record Factory(Dict<String, StarlarkFunction> methods) implements StarlarkCallable {
+    @Override
+    public String getName() {
+      return "mutablestruct_factory";
+    }
+
+    @Override
+    public Object call(StarlarkThread thread, Tuple args, Dict<String, Object> kwargs)
+        throws EvalException {
+      if (!args.isEmpty()) {
+        throw Starlark.errorf("mutablestruct factory accepts keyword arguments only");
+      }
+      return new MutableStruct(new MethodFields(kwargs, methods), thread.mutability());
+    }
+  }
+
+  private static final class MethodFields extends AbstractMap<String, Object> {
+    private final Dict<String, Object> instanceFields;
+    private final Dict<String, StarlarkFunction> methods;
+    private MutableStruct receiver;
+    private Map<StarlarkFunction, StarlarkFunction> bound;
+
+    MethodFields(Dict<String, Object> instanceFields, Dict<String, StarlarkFunction> methods) {
+      this.instanceFields = instanceFields;
+      this.methods = methods;
+    }
+
+    @Override
+    public Object get(Object name) {
+      Object field = instanceFields.get(name);
+      if (field != null) {
+        return field;
+      }
+      StarlarkFunction method = methods.get(name);
+      return method == null ? null : bind(method);
+    }
+
+    // A frozen struct can be read by more than one evaluation. Bind without executing a method
+    // or capturing the reader's thread. Aliases for the same method have the same bound value.
+    private synchronized StarlarkFunction bind(StarlarkFunction method) {
+      if (bound == null) {
+        bound = new IdentityHashMap<>();
+      }
+      return bound.computeIfAbsent(method, key -> key.withClosureBinding("self", receiver));
+    }
+
+    @Override
+    public boolean containsKey(Object name) {
+      return instanceFields.containsKey(name) || methods.containsKey(name);
+    }
+
+    @Override
+    public Set<String> keySet() {
+      return Sets.union(instanceFields.keySet(), methods.keySet());
+    }
+
+    @Override
+    public Set<Entry<String, Object>> entrySet() {
+      ImmutableMap.Builder<String, Object> entries = ImmutableMap.builder();
+      for (String name : keySet()) {
+        entries.put(name, get(name));
+      }
+      return entries.buildOrThrow().entrySet();
+    }
   }
 
 }

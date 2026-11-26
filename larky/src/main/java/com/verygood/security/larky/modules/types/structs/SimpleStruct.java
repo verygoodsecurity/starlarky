@@ -14,11 +14,13 @@ import com.verygood.security.larky.runtime.CurrentEvaluation;
 import net.starlark.java.annot.StarlarkMethod;
 import net.starlark.java.eval.Dict;
 import net.starlark.java.eval.EvalException;
+import net.starlark.java.eval.Module;
 import net.starlark.java.eval.HasBinary;
 import net.starlark.java.eval.Mutability;
 import net.starlark.java.eval.Printer;
 import net.starlark.java.eval.Starlark;
 import net.starlark.java.eval.StarlarkCallable;
+import net.starlark.java.eval.StarlarkFunction;
 import net.starlark.java.eval.StarlarkEvalWrapper;
 import net.starlark.java.eval.StarlarkInt;
 import net.starlark.java.eval.StarlarkList;
@@ -64,6 +66,18 @@ public class SimpleStruct implements LarkyCallable, LarkyCollection, HasBinary, 
     return new MutableStruct(kwargs, thread.mutability());
   }
 
+  public static StarlarkCallable mutableFactory(Dict<?, ?> methods, StarlarkThread thread)
+      throws EvalException {
+    var functions = Dict.cast(methods, String.class, StarlarkFunction.class, "methods");
+    Module caller = Module.ofInnermostEnclosingStarlarkFunction(thread);
+    for (StarlarkFunction function : functions.values()) {
+      if (function.getModule() != caller) {
+        throw Starlark.errorf("struct methods must be defined in the calling module");
+      }
+    }
+    return new MutableStruct.Factory(Dict.immutableCopyOf(ImmutableMap.copyOf(functions)));
+  }
+
   @StarlarkMethod(name = PyProtocols.__DICT__, structField = true)
   public Dict<String, Object> dunderDict() throws EvalException {
     return composeAndFillDunderDictBuilder().build(Mutability.IMMUTABLE);
@@ -91,25 +105,20 @@ public class SimpleStruct implements LarkyCallable, LarkyCollection, HasBinary, 
 
   @Override
   public Object getField(String name, StarlarkThread thread) {
-    if (
-      (name == null
-         // we do not support null as field values, signifying does not exist
-         || this.fields.getOrDefault(name, null) == null
-      ) && this.fields.get(PyProtocols.__GETATTR__) == null) {
+    Object field = name == null ? null : fields.get(name);
+    if (field != null) {
+      return field;
+    }
+    Object getAttrMethod = fields.get(PyProtocols.__GETATTR__);
+    if (getAttrMethod == null) {
       return null;
     }
-
-    if (!fields.containsKey(name)) {
-      // if there's an object with a __getattr__, it will be invoked..
-      Object getAttrMethod = this.fields.get(PyProtocols.__GETATTR__);
-      StarlarkThread evalThread = CurrentEvaluation.orRequire(thread);
-      try {
-        return Starlark.call(evalThread, getAttrMethod, Tuple.of(name), Dict.empty());
-      } catch (EvalException | InterruptedException e) {
-        throw new StarlarkEvalWrapper.Exc.RuntimeEvalException(e, evalThread);
-      }
+    StarlarkThread evalThread = CurrentEvaluation.orRequire(thread);
+    try {
+      return Starlark.call(evalThread, getAttrMethod, Tuple.of(name), Dict.empty());
+    } catch (EvalException | InterruptedException e) {
+      throw new StarlarkEvalWrapper.Exc.RuntimeEvalException(e, evalThread);
     }
-    return fields.get(name);
   }
 
   @Override
@@ -232,7 +241,7 @@ public class SimpleStruct implements LarkyCallable, LarkyCollection, HasBinary, 
    * method lookup, this bypasses {@code __getattr__}.
    */
   private boolean definesSpecialMethod(String name) {
-    return fields.get(name) != null;
+    return fields.containsKey(name);
   }
 
   /**
