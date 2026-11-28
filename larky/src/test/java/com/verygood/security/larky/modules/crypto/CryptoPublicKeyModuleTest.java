@@ -133,8 +133,7 @@ public class CryptoPublicKeyModuleTest {
       Truth.assertThat(crypto.rsaPrivateOperation(components, StarlarkInt.of(ciphertext)))
           .isEqualTo(StarlarkInt.of(42));
       // The imported key computes its own CRT parameters rather than using the file's.
-      var imported = (LarkyRsaKey) crypto.importDerKey(
-          Starlark.NONE, Starlark.NONE, encoded, Starlark.NONE, true, false, thread);
+      var imported = crypto.importDerKey(Starlark.NONE, Starlark.NONE, encoded, Starlark.NONE, true, thread);
       Truth.assertThat(imported.decryptRaw(StarlarkInt.of(ciphertext))).isEqualTo(StarlarkInt.of(42));
     }
   }

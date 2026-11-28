@@ -732,22 +732,12 @@ public class CryptoPublicKeyModule implements StarlarkValue {
       parameters = {@Param(name = "cls"), @Param(name = "exporter"),
           @Param(name = "encoded", allowedTypes = {@ParamType(type = StarlarkBytes.class)}),
           @Param(name = "passphrase", allowedTypes = {@ParamType(type = StarlarkBytes.class), @ParamType(type = NoneType.class)}),
-          @Param(name = "check_primality"),
-          @Param(name = "fallback")},
+          @Param(name = "check_primality")},
       useStarlarkThread = true)
-  public Object importDerKey(Object cls, Object exporter, StarlarkBytes encoded, Object passphrase,
-      boolean checkPrimality, boolean fallback, StarlarkThread thread)
+  public LarkyRsaKey importDerKey(Object cls, Object exporter, StarlarkBytes encoded, Object passphrase,
+      boolean checkPrimality, StarlarkThread thread)
       throws EvalException, InterruptedException {
-    DecodedRsaKey decoded;
-    try {
-      decoded = decodeScriptKey(encoded, passphrase);
-    } catch (EvalException e) {
-      if (fallback) {
-        // the caller tries Crypto.PublicKey.RSA's own decoders, whose errors it reports
-        return Starlark.NONE;
-      }
-      throw e;
-    }
+    DecodedRsaKey decoded = decodeScriptKey(encoded, passphrase);
     List<BigInteger> parts = decoded.components();
     // a private key's list ends with the key file's q^-1 mod p, after pycryptodome's six
     BigInteger qInv = parts.size() > 6 ? parts.get(6) : null;

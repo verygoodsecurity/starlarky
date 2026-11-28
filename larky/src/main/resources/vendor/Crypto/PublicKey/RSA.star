@@ -40,9 +40,7 @@ load("@vendor//Crypto/IO/PEM", PEM="PEM")
 load("@vendor//Crypto/Math/Numbers", Integer="Integer")
 load("@vendor//Crypto/Util/number", long_to_bytes="long_to_bytes", bytes_to_long="bytes_to_long")
 load("@vendor//Crypto/PublicKey",
-     _expand_subject_public_key_info="expand_subject_public_key_info",
-     _create_subject_public_key_info="create_subject_public_key_info",
-     _extract_subject_public_key_info="extract_subject_public_key_info")
+     _create_subject_public_key_info="create_subject_public_key_info")
 load("@vendor//Crypto/PublicKey/_openssh",
      import_openssh_private_generic="import_openssh_private_generic",
      read_bytes="read_bytes",
@@ -319,91 +317,15 @@ def _construct(rsa_components, consistency_check=True, *, check_primality=True):
                                bool(consistency_check), bool(check_primality))
 
 
-def _import_pkcs1_private(encoded, _passphrase, check_primality):
-    # RSAPrivateKey ::= SEQUENCE {
-    #           version Version,
-    #           modulus INTEGER, -- n
-    #           publicExponent INTEGER, -- e
-    #           privateExponent INTEGER, -- d
-    #           prime1 INTEGER, -- p
-    #           prime2 INTEGER, -- q
-    #           exponent1 INTEGER, -- d mod (p-1)
-    #           exponent2 INTEGER, -- d mod (q-1)
-    #           coefficient INTEGER -- (inverse of q) mod p
-    # }
-    #
-    # Version ::= INTEGER
-    der = DerSequence().decode(encoded, nr_elements=9, only_ints_expected=True, errors=False)
-    # TODO(Hack)...until I introduce safetywrap
-    if not der:
-        return "failed", None
-    if der.__getitem__(0) != 0:
-        return 'ValueError: No PKCS#1 encoding of an RSA private key', None
-    return None, _construct(der.__getslice__(1,6) + [
-            Integer(der.__getitem__(4)).inverse(der.__getitem__(5))
-        ], check_primality=check_primality)
-
-
-def _import_pkcs1_public(encoded, _passphrase, check_primality):
-    # RSAPublicKey ::= SEQUENCE {
-    #           modulus INTEGER, -- n
-    #           publicExponent INTEGER -- e
-    # }
-    der = DerSequence().decode(encoded, nr_elements=2, only_ints_expected=True, errors=False)
-    # TODO(Hack)...until I introduce safetywrap
-    if not der:
-        return "failed", None
-    return None, _construct(der._seq, check_primality=check_primality)
-
-
-def _import_der_with_java(encoded, passphrase, check_primality, fallback=False):
-    # The decoders below, in Java, then construct()'s checks. With fallback, None when none of
-    # the decoders accepts the encoding.
-    return _JRSA.import_der_key(_RsaKey, _export_key, encoded, passphrase,
-                                bool(check_primality), fallback)
-
-
-def _import_subjectPublicKeyInfo(encoded, passphrase, check_primality):
-    return None, _import_der_with_java(encoded, passphrase, check_primality)
-    print(binascii.hexlify(encoded))
-    algoid, encoded_key, params = _expand_subject_public_key_info(encoded)
-    if algoid != _oid or params != None:
-        return 'ValueError: No RSA subjectPublicKeyInfo', None
-    return _import_pkcs1_public(encoded_key, passphrase, check_primality)
-
-
-def _import_x509_cert(encoded, passphrase, check_primality):
-    return None, _import_der_with_java(encoded, passphrase, check_primality)
-    sp_info = _extract_subject_public_key_info(encoded)
-    return _import_subjectPublicKeyInfo(sp_info, passphrase, check_primality)
-
-
-def _import_pkcs8(encoded, passphrase, check_primality):
-    k = _JCrypto.PublicKey.PKCS8_unwrap(encoded, passphrase)
-    if k[0] != _oid:
-        return 'ValueError("No PKCS#8 encoded RSA key")', None
-    return _import_keyDER(k[1], passphrase, check_primality)
-
-
 def _import_keyDER(extern_key, passphrase, check_primality):
-    """Import an RSA key (public or private half), encoded in DER form."""
+    """Import an RSA key (public or private half), encoded in DER form.
 
-    # The Java decoders try the same encodings in the same order, ending with the one the
-    # decodings below end with, so a key they decode is the key those would return.
-    key = _import_der_with_java(extern_key, passphrase, check_primality, fallback=True)
-    if key != None:
-        return None, key
-
-    decodings = (_import_pkcs1_private,
-                 _import_pkcs1_public,
-                 _import_subjectPublicKeyInfo,
-                 _import_x509_cert,
-                 _import_pkcs8)
-    for decoding in decodings:
-        error, result = decoding(extern_key, passphrase, check_primality)
-        if result:
-            return None, result
-    fail('ValueError("RSA key format is not supported")')
+    The Java decoders try the encodings pycryptodome's _import_keyDER tries, in its order:
+    PKCS#1 RSAPrivateKey and RSAPublicKey, SubjectPublicKeyInfo, an X.509 certificate and PKCS#8
+    (encrypted, with a passphrase). construct()'s checks follow.
+    """
+    return _JRSA.import_der_key(_RsaKey, _export_key, extern_key, passphrase,
+                                bool(check_primality))
 
 
 def _import_openssh_private_rsa(data, password, check_primality):
@@ -484,7 +406,7 @@ def _import_key(extern_key, passphrase=None, *, check_primality=True):
         (der, marker, enc_flag) = PEM.decode(tostr(extern_key), passphrase)
         if enc_flag:
             passphrase = None
-        return _import_der_with_java(der, passphrase, check_primality)
+        return _import_keyDER(der, passphrase, check_primality)
     if extern_key.startswith(bytes('ssh-rsa ', encoding='utf-8')):
         # This is probably an OpenSSH key
         keystring = binascii.a2b_base64(extern_key.split(bytes([0x20]))[1])
@@ -501,8 +423,7 @@ def _import_key(extern_key, passphrase=None, *, check_primality=True):
 
     if len(extern_key) > 0 and bord(extern_key[0]) == 0x30:
         # This is probably a DER encoded key
-        err, res = _import_keyDER(extern_key, passphrase, check_primality)
-        return res
+        return _import_keyDER(extern_key, passphrase, check_primality)
 
     fail('ValueError: RSA key format is not supported')
 
