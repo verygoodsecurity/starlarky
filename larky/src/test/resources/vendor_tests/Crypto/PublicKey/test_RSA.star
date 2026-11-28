@@ -28,6 +28,7 @@ load("@stdlib//unittest", unittest="unittest")
 load("@stdlib//binascii", binascii="binascii")
 load("@stdlib//types", types="types")
 load("@stdlib//jcrypto", jcrypto="jcrypto")
+load("@stdlib//larky", larky="larky")
 load("@stdlib//re", re="re")
 load("@vendor//asserts", asserts="asserts")
 load("@vendor//Crypto/Random", Random="Random")
@@ -385,18 +386,39 @@ def RSATest_test_construct_check_primality():
     asserts.eq(key.p, 9)
 
 
-def RSATest_test_imported_key_uses_current_components():
+def RSATest_test_key_components_are_fixed():
     source = rsa.construct((n, e, d, p, q), check_primality=False)
     encoded = jcrypto.IO.PKCS8.wrap(source.export_key('DER'), rsa.oid, None)
     key = rsa.import_key(encoded, check_primality=False)
-    asserts.eq(type(key._provider_key), "_RsaPrivateKeyBacking")
     encrypted = source._encrypt(42)
     asserts.eq(key._decrypt(encrypted), 42)
+    # As in pycryptodome, the components are read-only, and other attributes a script sets do
+    # not change the key.
+    def set_e():
+        key.e = 3
+    asserts.assert_fails(set_e, ".*")
     key._e = Integer(3)
-    asserts.assert_fails(lambda: key._decrypt(encrypted), ".*Fault detected in RSA decryption")
-    key._e = Integer(e)
     key._p = Integer(q)
+    asserts.eq(key.e, e)
+    asserts.eq(key._decrypt(encrypted), 42)
+
+
+def RSATest_test_unchecked_key_is_checked_when_used():
+    # Without the consistency checks, the private operation checks the factors itself.
+    encrypted = rsa.construct((n, e))._encrypt(42)
+    key = rsa.construct((n, e, d, p, q + 2, inverse(p, q)), consistency_check=False)
     asserts.assert_fails(lambda: key._decrypt(encrypted), ".*RSA factors do not match modulus")
+    swapped = rsa.construct((n, e, d, q, p, inverse(q, p)), consistency_check=False)
+    asserts.eq(swapped._decrypt(encrypted), 42)
+
+
+def RSATest_test_key_class():
+    key = rsa.construct((n, e, d, p, q))
+    asserts.eq(key.__class__, rsa.RsaKey)
+    asserts.eq(key.__name__, "_RsaKey")
+    asserts.assert_that(larky.is_instance(key, rsa.RsaKey)).is_true()
+    asserts.eq(rsa.RsaKey(n=n, e=e), key.public_key())
+    asserts.assert_fails(lambda: {key: 1}, ".*unhashable type")
 
 
 def _testsuite():
@@ -423,7 +445,9 @@ def _testsuite():
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_provider_key_validation))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_import_check_primality))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_construct_check_primality))
-    _suite.addTest(unittest.FunctionTestCase(RSATest_test_imported_key_uses_current_components))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_key_components_are_fixed))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_unchecked_key_is_checked_when_used))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_key_class))
     return _suite
 
 

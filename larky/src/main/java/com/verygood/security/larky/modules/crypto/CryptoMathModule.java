@@ -192,7 +192,7 @@ public class CryptoMathModule implements StarlarkValue {
       parameters = {@Param(name = "n"), @Param(name = "blocksize")}, useStarlarkThread = true)
   public StarlarkBytes longToBytes(Object n, Object blocksize, StarlarkThread thread)
       throws EvalException, InterruptedException {
-    BigInteger value = indexOf(n, thread);
+    BigInteger value = indexOf(n, thread, "long_to_bytes", "n");
     if (value.signum() < 0) {
       throw Starlark.errorf("raise ValueError(\"Values must be non-negative\")");
     }
@@ -217,19 +217,21 @@ public class CryptoMathModule implements StarlarkValue {
     return StarlarkBytes.immutableOf(padded);
   }
 
-  private static BigInteger indexOf(Object n, StarlarkThread thread)
+  /** The default of an attribute lookup, returned only when there is no such attribute. */
+  static final Object MISSING = new Object();
+
+  /** {@code n} as an int: an int, or the int that a value's __index__ returns. */
+  static BigInteger indexOf(Object n, StarlarkThread thread, String function, String parameter)
       throws EvalException, InterruptedException {
     if (n instanceof StarlarkInt) {
       return ((StarlarkInt) n).toBigInteger();
     }
-    if (Starlark.hasattr(thread.getSemantics(), n, "__index__")) {
-      Object index = Starlark.getattr(thread.mutability(), thread.getSemantics(), n, "__index__", null);
-      if (Starlark.call(thread, index, ImmutableList.of(), ImmutableMap.of())
-          instanceof StarlarkInt result) {
-        return result.toBigInteger();
-      }
+    Object index = Starlark.getattr(thread.mutability(), thread.getSemantics(), n, "__index__", MISSING);
+    if (index != MISSING
+        && Starlark.call(thread, index, ImmutableList.of(), ImmutableMap.of()) instanceof StarlarkInt result) {
+      return result.toBigInteger();
     }
-    throw Starlark.errorf("long_to_bytes(n=…) expected `int`; got %s", Starlark.type(n));
+    throw Starlark.errorf("%s(%s=…) expected `int`; got %s", function, parameter, Starlark.type(n));
   }
 
   @StarlarkMethod(name = "int_to_bytes",

@@ -663,7 +663,7 @@
   {
       "allDeclaredMethods": true,
       "allPublicMethods": true,
-      "name": "com.verygood.security.larky.modules.crypto.CryptoPublicKeyModule$RsaPrivateKeyBacking"
+      "name": "com.verygood.security.larky.modules.crypto.LarkyRsaKey"
   },
   {
       "allDeclaredFields": true,

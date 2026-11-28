@@ -113,22 +113,6 @@ public class CryptoPublicKeyModuleTest {
   }
 
   @Test
-  public void importedPkcs8BackingBelongsToItsEvaluation() throws Exception {
-    var generator = KeyPairGenerator.getInstance("RSA", "SunRsaSign");
-    generator.initialize(1024);
-    var key = StarlarkBytes.immutableOf(generator.generateKeyPair().getPrivate().getEncoded());
-    try (Mutability first = Mutability.create("first"); Mutability second = Mutability.create("second")) {
-      var importer = StarlarkThread.createTransient(first, StarlarkSemantics.DEFAULT);
-      var other = StarlarkThread.createTransient(second, StarlarkSemantics.DEFAULT);
-      var imported = CryptoPublicKeyModule.INSTANCE.importKeyDERWithBacking(key, Starlark.NONE, importer);
-      var rsaKey = SimpleStruct.mutable(Dict.<String, Object>builder()
-          .put("_provider_key", imported.get(1)).build(first), importer);
-      Truth.assertThat(CryptoPublicKeyModule.backedPrivateKey(rsaKey, importer)).isNotNull();
-      Truth.assertThat(CryptoPublicKeyModule.backedPrivateKey(rsaKey, other)).isNull();
-    }
-  }
-
-  @Test
   public void pkcs8WithDifferentCrtExponentsUsesReconstructedParameters() throws Exception {
     var generator = KeyPairGenerator.getInstance("RSA", "SunRsaSign");
     generator.initialize(1024);
@@ -142,14 +126,16 @@ public class CryptoPublicKeyModuleTest {
       var thread = StarlarkThread.createTransient(mutability, StarlarkSemantics.DEFAULT);
       var crypto = CryptoPublicKeyModule.INSTANCE;
       var parts = crypto.importKeyDER(encoded, Starlark.NONE, thread);
-      Truth.assertThat(crypto.importKeyDERWithBacking(encoded, Starlark.NONE, thread).get(1))
-          .isEqualTo(Starlark.NONE);
       var components = Dict.<String, StarlarkInt>builder()
           .put("n", parts.get(0)).put("e", parts.get(1)).put("d", parts.get(2))
           .put("p", parts.get(3)).put("q", parts.get(4)).buildImmutable();
       var ciphertext = BigInteger.valueOf(42).modPow(key.getPublicExponent(), key.getModulus());
       Truth.assertThat(crypto.rsaPrivateOperation(components, StarlarkInt.of(ciphertext)))
           .isEqualTo(StarlarkInt.of(42));
+      // The imported key computes its own CRT parameters rather than using the file's.
+      var imported = (LarkyRsaKey) crypto.importDerKey(
+          Starlark.NONE, Starlark.NONE, encoded, Starlark.NONE, true, false, thread);
+      Truth.assertThat(imported.decryptRaw(StarlarkInt.of(ciphertext))).isEqualTo(StarlarkInt.of(42));
     }
   }
 

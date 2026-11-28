@@ -32,7 +32,6 @@
 load("@stdlib//binascii", binascii="binascii")
 load("@stdlib//jcrypto", _JCrypto="jcrypto")
 load("@stdlib//larky", larky="larky")
-load("@stdlib//operator", "operator")
 load("@stdlib//struct", struct="struct")
 load("@vendor//Crypto/Random", Random="Random")
 load("@vendor//Crypto/Util/py3compat", tobytes="tobytes", bord="bord", tostr="tostr")
@@ -53,6 +52,8 @@ load("@vendor//Crypto/PublicKey/_openssh",
 
 __all__ = ['generate', 'construct', 'import_key',
            'RsaKey', 'oid']
+
+_JRSA = _JCrypto.PublicKey.RSA
 
 
 def _RsaKey(**kwargs):
@@ -80,332 +81,150 @@ def _RsaKey(**kwargs):
 
     :undocumented: exportKey, publickey
     """
-    names = ("n", "e", "d", "p", "q", "u")
-    fields = {"__name__": "_RsaKey", "__class__": _RsaKey}
-    for component in kwargs:
-        if component not in names:
-            fail("ValueError: Some RSA components are missing")
-    for component, value in kwargs.items():
-        fields["_" + component] = Integer(value)
-    if len(kwargs) == len(names):
-        d = fields["_d"].__int__()
-        fields["_dp"] = d % (fields["_p"].__int__() - 1)
-        fields["_dq"] = d % (fields["_q"].__int__() - 1)
-    self = _new_rsa_key(**fields)
-
-    def n():
-        return self._n.__int__()
-    self.n = larky.property(n)
-
-    def e():
-        return self._e.__int__()
-    self.e = larky.property(e)
-
-    def d():
-        if not self.has_private():
-            fail('AttributeError("No private exponent available for public keys")')
-        return self._d.__int__()
-    self.d = larky.property(d)
-
-    def p():
-        if not self.has_private():
-            fail('AttributeError: No CRT component "p" available for public keys')
-        return self._p.__int__()
-    self.p = larky.property(p)
-
-    def q():
-        if not self.has_private():
-            fail('AttributeError: No CRT component "q" available for public keys')
-        return self._q.__int__()
-    self.q = larky.property(q)
-
-    def u():
-        if not self.has_private():
-            fail('AttributeError: No CRT component "u" available for public keys')
-        return self._u.__int__()
-    self.u = larky.property(u)
-
-    return self
+    return _JRSA.new_key(_RsaKey, _export_key, kwargs)
 
 
-def _rsa_key_methods(self):
-    def _to_dict():
-        dikt = dict(n=int(self.n), e=int(self.e))
-        if self.has_private():
-            dikt.update(d=int(self.d),
-                        p=int(self.p),
-                        q=int(self.q),
-                        u=int(self.u))
-        return dikt
+def _export_key(self, format='PEM', passphrase=None, pkcs=1,
+                protection=None, randfunc=None):
+    """Export this RSA key.
 
-    def size_in_bits():
-        """Size of the RSA modulus in bits"""
-        return self._n.size_in_bits()
+    Args:
+      format (string):
+        The format to use for wrapping the key:
 
-    def size_in_bytes():
-        """The minimal amount of bytes that can hold the RSA modulus"""
-        return (self._n.size_in_bits() - 1) // 8 + 1
+        - *'PEM'*. (*Default*) Text encoding, done according to `RFC1421`_/`RFC1423`_.
+        - *'DER'*. Binary encoding.
+        - *'OpenSSH'*. Textual encoding, done according to OpenSSH specification.
+          Only suitable for public keys (not private keys).
 
-    def has_private():
-        """Whether this is an RSA private key"""
-        return hasattr(self, "_d")
+      passphrase (string):
+        (*For private keys only*) The pass phrase used for protecting the output.
 
-    def can_encrypt():  # legacy
-        return True
+      pkcs (integer):
+        (*For private keys only*) The ASN.1 structure to use for
+        serializing the key. Note that even in case of PEM
+        encoding, there is an inner ASN.1 DER structure.
 
-    def can_sign():     # legacy
-        return True
+        With ``pkcs=1`` (*default*), the private key is encoded in a
+        simple `PKCS#1`_ structure (``RSAPrivateKey``).
 
-    def public_key():
-        """A matching RSA public key.
+        With ``pkcs=8``, the private key is encoded in a `PKCS#8`_ structure
+        (``PrivateKeyInfo``).
 
-        Returns:
-            a new :class:`RsaKey` object
-        """
-        return _RsaKey(n=self._n, e=self._e)
+        .. note::
+            This parameter is ignored for a public key.
+            For DER and PEM, an ASN.1 DER ``SubjectPublicKeyInfo``
+            structure is always used.
 
-    def __eq__(other):
-        if self.has_private() != other.has_private():
-            return False
-        if self.n != other.n or self.e != other.e:
-            return False
-        if not self.has_private():
-            return True
-        return self.d == other.d
+      protection (string):
+        (*For private keys only*)
+        The encryption scheme to use for protecting the private key.
 
-    def __ne__(other):
-        return not (self.__eq__(other))
+        If ``None`` (default), the behavior depends on :attr:`format`:
 
-    def __repr__():
-        if self.has_private():
-            extra = ", d=%d, p=%d, q=%d, u=%d" % (
-                operator.index(self._d),
-                operator.index(self._p),
-                operator.index(self._q),
-                operator.index(self._u))
-        else:
-            extra = ""
-        return "RsaKey(n=%d, e=%d%s)" % (
-            operator.index(self._n),
-            operator.index(self._e), extra)
+        - For *'DER'*, the *PBKDF2WithHMAC-SHA1AndDES-EDE3-CBC*
+          scheme is used. The following operations are performed:
 
-    def __str__():
-        if hasattr(self, "_d"):
-            key_type = "Private"
-        else:
-            key_type = "Public"
-        return "%s RSA key" % key_type
+            1. A 16 byte Triple DES key is derived from the passphrase
+               using :func:`Crypto.Protocol.KDF.PBKDF2` with 8 bytes salt,
+               and 1 000 iterations of :mod:`Crypto.Hash.HMAC`.
+            2. The private key is encrypted using CBC.
+            3. The encrypted key is encoded according to PKCS#8.
 
-    def _encrypt(plaintext):
-        if not (0 <= plaintext) and (plaintext < self.n):
-            fail('ValueError: Plaintext too large')
-        b = _JCrypto.PublicKey.RSA.encrypt(dict(n=self.n, e=self.e), long_to_bytes(plaintext))
-        return bytes_to_long(b)
-        #return int(pow(Integer(plaintext), self._e, self._n))
+        - For *'PEM'*, the obsolete PEM encryption scheme is used.
+          It is based on MD5 for key derivation, and Triple DES for encryption.
 
-    def _decrypt(ciphertext):
-        if not self.has_private():
-            fail('TypeError: This is not a private key')
+        Specifying a value for :attr:`protection` is only meaningful for PKCS#8
+        (that is, ``pkcs=8``) and only if a pass phrase is present too.
 
-        key = dict(n=self.n, e=self.e, d=self.d)
-        if hasattr(self, "_p") and hasattr(self, "_q"):
-            key.update(p=self.p, q=self.q)
-        return _JCrypto.PublicKey.RSA.private_operation(key, ciphertext, rsa_key=self)
+        The supported schemes for PKCS#8 are listed in the
+        :mod:`Crypto.IO.PKCS8` module (see :attr:`wrap_algo` parameter).
 
-    def export_key(format='PEM', passphrase=None, pkcs=1,
-                   protection=None, randfunc=None):
-        """Export this RSA key.
+      randfunc (callable):
+        A function that provides random bytes. Only used for PEM encoding.
+        The default is :func:`Crypto.Random.get_random_bytes`.
 
-        Args:
-          format (string):
-            The format to use for wrapping the key:
+    Returns:
+      byte string: the encoded key
 
-            - *'PEM'*. (*Default*) Text encoding, done according to `RFC1421`_/`RFC1423`_.
-            - *'DER'*. Binary encoding.
-            - *'OpenSSH'*. Textual encoding, done according to OpenSSH specification.
-              Only suitable for public keys (not private keys).
+    Raises:
+      ValueError:when the format is unknown or when you try to encrypt a private
+        key with *DER* format and PKCS#1.
 
-          passphrase (string):
-            (*For private keys only*) The pass phrase used for protecting the output.
+    .. warning::
+        If you don't provide a pass phrase, the private key will be
+        exported in the clear!
 
-          pkcs (integer):
-            (*For private keys only*) The ASN.1 structure to use for
-            serializing the key. Note that even in case of PEM
-            encoding, there is an inner ASN.1 DER structure.
+    .. _RFC1421:    http://www.ietf.org/rfc/rfc1421.txt
+    .. _RFC1423:    http://www.ietf.org/rfc/rfc1423.txt
+    .. _`PKCS#1`:   http://www.ietf.org/rfc/rfc3447.txt
+    .. _`PKCS#8`:   http://www.ietf.org/rfc/rfc5208.txt
+    """
 
-            With ``pkcs=1`` (*default*), the private key is encoded in a
-            simple `PKCS#1`_ structure (``RSAPrivateKey``).
+    if passphrase != None:
+        passphrase = tobytes(passphrase)
 
-            With ``pkcs=8``, the private key is encoded in a `PKCS#8`_ structure
-            (``PrivateKeyInfo``).
+    if randfunc == None:
+        randfunc = Random.get_random_bytes
 
-            .. note::
-                This parameter is ignored for a public key.
-                For DER and PEM, an ASN.1 DER ``SubjectPublicKeyInfo``
-                structure is always used.
+    if format == 'OpenSSH':
+        e_bytes, n_bytes = [long_to_bytes(x) for x in (self.e, self.n)]
+        if bord(e_bytes[0]) & 0x80:
+            e_bytes = bytearray([0x00]) + e_bytes
+        if bord(n_bytes[0]) & 0x80:
+            n_bytes = bytearray([0x00]) + n_bytes
+        keyparts = [bytearray([0x73, 0x73, 0x68, 0x2d, 0x72, 0x73, 0x61]), e_bytes, n_bytes]
+        keystring = bytearray(r'', encoding='utf-8').join(
+            [struct.pack(">I", len(kp)) + kp for kp in keyparts]
+        )
+        return (
+            bytearray([0x73, 0x73, 0x68, 0x2d, 0x72, 0x73, 0x61, 0x20])
+            + binascii.b2a_base64(keystring)[:-1]
+        )
 
-          protection (string):
-            (*For private keys only*)
-            The encryption scheme to use for protecting the private key.
+    # DER format is always used, even in case of PEM, which simply
+    # encodes it into BASE64.
+    if self.has_private():
+        binary_key = DerSequence([0,
+                                  self.n,
+                                  self.e,
+                                  self.d,
+                                  self.p,
+                                  self.q,
+                                  self.d % (self.p-1),
+                                  self.d % (self.q-1),
+                                  Integer(self.q).inverse(self.p).__int__(),
+                                  ]).encode()
+        if pkcs == 1:
+            key_type = 'RSA PRIVATE KEY'
+            if format == 'DER' and passphrase:
+                fail('ValueError: PKCS#1 private key cannot be encrypted')
+        else:  # PKCS#8
+            if format == 'PEM' and protection == None:
+                key_type = 'PRIVATE KEY'
+                binary_key = _JCrypto.IO.PKCS8.wrap(binary_key, _oid, None)
+            else:
+                key_type = 'ENCRYPTED PRIVATE KEY'
+                if not protection:
+                    protection = 'PBKDF2WithHMAC-SHA1AndDES-EDE3-CBC'
+                binary_key = _JCrypto.IO.PKCS8.wrap(binary_key, _oid,
+                                        passphrase, protection)
+                passphrase = None
+    else:
+        key_type = "PUBLIC KEY"
+        #print("IN EXPORT:", _oid, self.n, self.e)
+        binary_key = _create_subject_public_key_info(
+            _oid, DerSequence([self.n, self.e])
+        )
 
-            If ``None`` (default), the behavior depends on :attr:`format`:
+    if format == 'DER':
+        return binary_key
+    if format == 'PEM':
+        pem_str = PEM.encode(binary_key, key_type, passphrase, randfunc)
+        return tobytes(pem_str.strip())
 
-            - For *'DER'*, the *PBKDF2WithHMAC-SHA1AndDES-EDE3-CBC*
-              scheme is used. The following operations are performed:
-
-                1. A 16 byte Triple DES key is derived from the passphrase
-                   using :func:`Crypto.Protocol.KDF.PBKDF2` with 8 bytes salt,
-                   and 1 000 iterations of :mod:`Crypto.Hash.HMAC`.
-                2. The private key is encrypted using CBC.
-                3. The encrypted key is encoded according to PKCS#8.
-
-            - For *'PEM'*, the obsolete PEM encryption scheme is used.
-              It is based on MD5 for key derivation, and Triple DES for encryption.
-
-            Specifying a value for :attr:`protection` is only meaningful for PKCS#8
-            (that is, ``pkcs=8``) and only if a pass phrase is present too.
-
-            The supported schemes for PKCS#8 are listed in the
-            :mod:`Crypto.IO.PKCS8` module (see :attr:`wrap_algo` parameter).
-
-          randfunc (callable):
-            A function that provides random bytes. Only used for PEM encoding.
-            The default is :func:`Crypto.Random.get_random_bytes`.
-
-        Returns:
-          byte string: the encoded key
-
-        Raises:
-          ValueError:when the format is unknown or when you try to encrypt a private
-            key with *DER* format and PKCS#1.
-
-        .. warning::
-            If you don't provide a pass phrase, the private key will be
-            exported in the clear!
-
-        .. _RFC1421:    http://www.ietf.org/rfc/rfc1421.txt
-        .. _RFC1423:    http://www.ietf.org/rfc/rfc1423.txt
-        .. _`PKCS#1`:   http://www.ietf.org/rfc/rfc3447.txt
-        .. _`PKCS#8`:   http://www.ietf.org/rfc/rfc5208.txt
-        """
-
-        if passphrase != None:
-            passphrase = tobytes(passphrase)
-
-        if randfunc == None:
-            randfunc = Random.get_random_bytes
-
-        if format == 'OpenSSH':
-            e_bytes, n_bytes = [x.to_bytes() for x in (self._e, self._n)]
-            if bord(e_bytes[0]) & 0x80:
-                e_bytes = bytearray([0x00]) + e_bytes
-            if bord(n_bytes[0]) & 0x80:
-                n_bytes = bytearray([0x00]) + n_bytes
-            keyparts = [bytearray([0x73, 0x73, 0x68, 0x2d, 0x72, 0x73, 0x61]), e_bytes, n_bytes]
-            keystring = bytearray(r'', encoding='utf-8').join(
-                [struct.pack(">I", len(kp)) + kp for kp in keyparts]
-            )
-            return (
-                bytearray([0x73, 0x73, 0x68, 0x2d, 0x72, 0x73, 0x61, 0x20])
-                + binascii.b2a_base64(keystring)[:-1]
-            )
-
-        # DER format is always used, even in case of PEM, which simply
-        # encodes it into BASE64.
-        if hasattr(self, "_d"):
-            binary_key = DerSequence([0,
-                                      self.n,
-                                      self.e,
-                                      self.d,
-                                      self.p,
-                                      self.q,
-                                      self.d % (self.p-1),
-                                      self.d % (self.q-1),
-                                      Integer(self.q).inverse(self.p).__int__(),
-                                      ]).encode()
-            if pkcs == 1:
-                key_type = 'RSA PRIVATE KEY'
-                if format == 'DER' and passphrase:
-                    fail('ValueError: PKCS#1 private key cannot be encrypted')
-            else:  # PKCS#8
-                if format == 'PEM' and protection == None:
-                    key_type = 'PRIVATE KEY'
-                    binary_key = _JCrypto.IO.PKCS8.wrap(binary_key, _oid, None)
-                else:
-                    key_type = 'ENCRYPTED PRIVATE KEY'
-                    if not protection:
-                        protection = 'PBKDF2WithHMAC-SHA1AndDES-EDE3-CBC'
-                    binary_key = _JCrypto.IO.PKCS8.wrap(binary_key, _oid,
-                                            passphrase, protection)
-                    passphrase = None
-        else:
-            key_type = "PUBLIC KEY"
-            #print("IN EXPORT:", _oid, self.n, self.e)
-            binary_key = _create_subject_public_key_info(
-                _oid, DerSequence([self.n, self.e])
-            )
-
-        if format == 'DER':
-            return binary_key
-        if format == 'PEM':
-            pem_str = PEM.encode(binary_key, key_type, passphrase, randfunc)
-            return tobytes(pem_str.strip())
-
-        fail(('ValueError: Unknown key format "{}". ' +
-              'Cannot export the RSA key.').format(format))
-
-    # Backward compatibility
-
-    # Methods defined in PyCrypto that we don't support anymore
-    def sign(M, K):
-        fail('NotImplementedError("Use module Crypto.Signature.pkcs1_15 instead")')
-
-    def verify(M, signature):
-        fail('NotImplementedError("Use module Crypto.Signature.pkcs1_15 instead")')
-
-    def encrypt(plaintext, K):
-        fail('NotImplementedError("Use module Crypto.Cipher.PKCS1_OAEP instead")')
-
-    def decrypt(ciphertext):
-        fail('NotImplementedError("Use module Crypto.Cipher.PKCS1_OAEP instead")')
-
-    def blind(M, B):
-        fail(" NotImplementedError")
-
-    def unblind(M, B):
-        fail(" NotImplementedError")
-
-    def size():
-        fail(" NotImplementedError")
-
-    return {
-        "_to_dict": _to_dict,
-        "size_in_bits": size_in_bits,
-        "size_in_bytes": size_in_bytes,
-        "has_private": has_private,
-        "can_encrypt": can_encrypt,
-        "can_sign": can_sign,
-        "public_key": public_key,
-        "__eq__": __eq__,
-        "__ne__": __ne__,
-        "__repr__": __repr__,
-        "__str__": __str__,
-        "_encrypt": _encrypt,
-        "_decrypt": _decrypt,
-        "export_key": export_key,
-        "exportKey": export_key,
-        "publickey": public_key,
-        "sign": sign,
-        "verify": verify,
-        "encrypt": encrypt,
-        "decrypt": decrypt,
-        "blind": blind,
-        "unblind": unblind,
-        "size": size,
-    }
-
-
-_new_rsa_key = _mutablestruct_factory(_rsa_key_methods(None))
+    fail(('ValueError: Unknown key format "{}". ' +
+          'Cannot export the RSA key.').format(format))
 
 
 def _generate(bits, randfunc=None, e=65537):
@@ -496,40 +315,8 @@ def _construct(rsa_components, consistency_check=True, *, check_primality=True):
 
     Returns: An RSA key object (:class:`RsaKey`).
     """
-    input_comps = {}
-    for (comp, value) in zip(('n', 'e', 'd', 'p', 'q', 'u'), rsa_components):
-        input_comps[comp] = Integer(value)
-
-    input_comps = larky.mutablestruct(**input_comps)
-
-    n = input_comps.n
-    e = input_comps.e
-    if not hasattr(input_comps, 'd'):
-        key = _RsaKey(n=n, e=e)
-    else:
-        d = input_comps.d
-        if hasattr(input_comps, 'q'):
-            p = input_comps.p
-            q = input_comps.q
-        else:
-            p, q = _JCrypto.PublicKey.RSA.compute_factors(n._value, e._value, d._value)
-            p = Integer(p)
-            input_comps.p = p
-            q = Integer(q)
-            input_comps.q = q
-
-        if hasattr(input_comps, 'u'):
-            u = input_comps.u
-        else:
-            u = p.inverse(q)
-
-        # Build key object
-        key = _RsaKey(n=n, e=e, d=d, p=p, q=q, u=u)
-
-    if consistency_check:
-        _JCrypto.PublicKey.RSA.validate_key(key._to_dict(), check_primality=check_primality)
-
-    return key
+    return _JRSA.construct_key(_RsaKey, _export_key, rsa_components,
+                               bool(consistency_check), bool(check_primality))
 
 
 def _import_pkcs1_private(encoded, _passphrase, check_primality):
@@ -569,12 +356,11 @@ def _import_pkcs1_public(encoded, _passphrase, check_primality):
     return None, _construct(der._seq, check_primality=check_primality)
 
 
-def _import_der_with_java(encoded, passphrase, check_primality):
-    components, backing = _JCrypto.PublicKey.import_keyDER_with_backing(encoded, passphrase)
-    key = _construct(components, check_primality=check_primality)
-    if backing != None:
-        key._provider_key = backing
-    return key
+def _import_der_with_java(encoded, passphrase, check_primality, fallback=False):
+    # The decoders below, in Java, then construct()'s checks. With fallback, None when none of
+    # the decoders accepts the encoding.
+    return _JRSA.import_der_key(_RsaKey, _export_key, encoded, passphrase,
+                                bool(check_primality), fallback)
 
 
 def _import_subjectPublicKeyInfo(encoded, passphrase, check_primality):
@@ -601,6 +387,12 @@ def _import_pkcs8(encoded, passphrase, check_primality):
 
 def _import_keyDER(extern_key, passphrase, check_primality):
     """Import an RSA key (public or private half), encoded in DER form."""
+
+    # The Java decoders try the same encodings in the same order, ending with the one the
+    # decodings below end with, so a key they decode is the key those would return.
+    key = _import_der_with_java(extern_key, passphrase, check_primality, fallback=True)
+    if key != None:
+        return None, key
 
     decodings = (_import_pkcs1_private,
                  _import_pkcs1_public,
