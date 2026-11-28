@@ -39,6 +39,7 @@ load("@vendor//Crypto/Signature/pss", MGF1="MGF1")
 load("@vendor//Crypto/Util/py3compat", b="b", bchr="bchr")
 load("@vendor//asserts", asserts="asserts")
 load("@vendor//option/result", Error="Error")
+load("@stdlib//jcrypto", "jcrypto")
 
 
 def rws(t):
@@ -511,6 +512,17 @@ def randGen_testByteArray():
 #     tests += [TestVectorsWycheproof(wycheproof_warnings, skip_slow_tests)]
 #     return tests
 
+def java_oaep_rejects_wrong_label():
+    block = jcrypto.PublicKey.RSA.oaep_encode(
+        b"message", 128, SHA256, None, b"label", lambda length: b"\x21" * length,
+    )
+    asserts.eq(jcrypto.PublicKey.RSA.oaep_decode(block, SHA256, None, b"label"), b"message")
+    asserts.assert_fails(
+        lambda: jcrypto.PublicKey.RSA.oaep_decode(block, SHA256, None, b"wrong label"),
+        ".*Incorrect decryption",
+    )
+
+
 def _testsuite():
     _suite = unittest.TestSuite()
     _suite.addTest(unittest.FunctionTestCase(randGen_testEncrypt1))
@@ -522,6 +534,7 @@ def _testsuite():
     _suite.addTest(unittest.FunctionTestCase(randGen_testEncryptDecrypt3))
     _suite.addTest(unittest.FunctionTestCase(randGen_testEncryptDecrypt4))
     _suite.addTest(unittest.FunctionTestCase(randGen_testByteArray))
+    _suite.addTest(unittest.FunctionTestCase(java_oaep_rejects_wrong_label))
     return _suite
 
 _runner = unittest.TextTestRunner()

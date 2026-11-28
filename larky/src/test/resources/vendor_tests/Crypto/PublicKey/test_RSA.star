@@ -27,6 +27,7 @@
 load("@stdlib//unittest", unittest="unittest")
 load("@stdlib//binascii", binascii="binascii")
 load("@stdlib//types", types="types")
+load("@stdlib//jcrypto", jcrypto="jcrypto")
 load("@stdlib//re", re="re")
 load("@vendor//asserts", asserts="asserts")
 load("@vendor//Crypto/Random", Random="Random")
@@ -336,6 +337,68 @@ def RSATest_test_size():
     asserts.assert_that(pub.size_in_bytes()).is_equal_to(128)
 
 
+def RSATest_test_provider_private_operation():
+    ciphertext = rsa.construct((n, e))._encrypt(42)
+    private_key = dict(n=n, e=e, d=d, p=p, q=q, u=inverse(p, q))
+    asserts.eq(jcrypto.PublicKey.RSA.private_operation(private_key, ciphertext), 42)
+    asserts.eq(jcrypto.PublicKey.RSA.private_operation(dict(n=n, e=e, d=d), ciphertext), 42)
+    asserts.assert_fails(
+        lambda: jcrypto.PublicKey.RSA.private_operation(private_key, n),
+        ".*Ciphertext too large",
+    )
+
+
+def RSATest_test_provider_key_validation():
+    private_key = dict(n=n, e=e, d=d, p=p, q=q, u=inverse(p, q))
+    jcrypto.PublicKey.RSA.validate_key(private_key)
+    private_key["q"] = p
+    asserts.assert_fails(
+        lambda: jcrypto.PublicKey.RSA.validate_key(private_key),
+        ".*RSA factors do not match modulus",
+    )
+    composite_factor = dict(n=99, e=5, d=13, p=9, q=11, u=5)
+    asserts.assert_fails(
+        lambda: jcrypto.PublicKey.RSA.validate_key(composite_factor),
+        ".*RSA factor p is composite",
+    )
+
+
+def RSATest_test_import_check_primality():
+    # Synthetic PKCS#1 private key whose first factor is 9. The other checks pass.
+    encoded = binascii.unhexlify("301b02010002016302010702011702010902010b020107020103020105")
+    asserts.assert_fails(lambda: rsa.import_key(encoded), ".*RSA factor p is composite")
+    key = rsa.importKey(encoded, check_primality=False)
+    asserts.eq(key.p, 9)
+
+    # Change d so e * d is no longer 1 modulo lcm(p - 1, q - 1).
+    bad_exponent = binascii.unhexlify("301b02010002016302010702011302010902010b020107020103020105")
+    asserts.assert_fails(
+        lambda: rsa.import_key(bad_exponent, check_primality=False),
+        ".*Invalid RSA condition",
+    )
+
+
+def RSATest_test_construct_check_primality():
+    components = (99, 7, 23, 9, 11, 5)
+    asserts.assert_fails(lambda: rsa.construct(components), ".*RSA factor p is composite")
+    key = rsa.construct(components, check_primality=False)
+    asserts.eq(key.p, 9)
+
+
+def RSATest_test_imported_key_uses_current_components():
+    source = rsa.construct((n, e, d, p, q), check_primality=False)
+    encoded = jcrypto.IO.PKCS8.wrap(source.export_key('DER'), rsa.oid, None)
+    key = rsa.import_key(encoded, check_primality=False)
+    asserts.eq(type(key._provider_key), "_RsaPrivateKeyBacking")
+    encrypted = source._encrypt(42)
+    asserts.eq(key._decrypt(encrypted), 42)
+    key._e = Integer(3)
+    asserts.assert_fails(lambda: key._decrypt(encrypted), ".*Fault detected in RSA decryption")
+    key._e = Integer(e)
+    key._p = Integer(q)
+    asserts.assert_fails(lambda: key._decrypt(encrypted), ".*RSA factors do not match modulus")
+
+
 def _testsuite():
     _suite = unittest.TestSuite()
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_generate_1arg))
@@ -356,6 +419,11 @@ def _testsuite():
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_repr))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_raw_rsa_boundary))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_size))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_provider_private_operation))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_provider_key_validation))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_import_check_primality))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_construct_check_primality))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_imported_key_uses_current_components))
     return _suite
 
 

@@ -24,10 +24,8 @@ load("@stdlib//larky", larky="larky")
 load("@stdlib//jcrypto", _JCrypto="jcrypto")
 load("@vendor//Crypto/Random", Random="Random")
 load("@vendor//Crypto/Hash/SHA1", SHA1="SHA1")
-load("@vendor//Crypto/Signature/pss", MGF1="MGF1")
 load("@vendor//Crypto/Util/number", number_size="size", ceil_div="ceil_div", bytes_to_long="bytes_to_long", long_to_bytes="long_to_bytes")
-load("@vendor//Crypto/Util/py3compat", bord="bord", _copy_bytes="copy_bytes")
-load("@vendor//Crypto/Util/strxor", strxor="strxor")
+load("@vendor//Crypto/Util/py3compat", _copy_bytes="copy_bytes")
 load("@vendor//option/result", Error="Error")
 
 
@@ -68,10 +66,7 @@ def PKCS1OAEP_Cipher(key, hashAlgo, mgfunc, label, randfunc):
         else:
             self._hashObj = SHA1
 
-        if mgfunc:
-            self._mgf = mgfunc
-        else:
-            self._mgf = lambda x,y: MGF1(x,y,self._hashObj)
+        self._mgf = mgfunc if mgfunc else None
 
         self._label = _copy_bytes(None, None, label)
         self._randfunc = randfunc
@@ -110,41 +105,14 @@ def PKCS1OAEP_Cipher(key, hashAlgo, mgfunc, label, randfunc):
             if the message is too long.
         """
 
-        # See 7.1.1 in RFC3447
-        modBits = number_size(self._key.n)
-        k = ceil_div(modBits, 8) # Convert from bits to bytes
-        hLen = self._hashObj.digest_size
-        mLen = len(message)
-
-        # Step 1b
-        ps_len = k - mLen - 2 * hLen - 2
-        if ps_len < 0:
+        k = ceil_div(number_size(self._key.n), 8)
+        if len(message) > k - 2 * self._hashObj.digest_size - 2:
             return Error("ValueError: Plaintext is too long.").unwrap()
-        # Step 2a
-        lHash = self._hashObj.new(self._label).digest()
-        # Step 2b
-        ps = b'\x00' * ps_len
-        # Step 2c
-        db = lHash + ps + b'\x01' + _copy_bytes(None, None, message)
-        # Step 2d
-        ros = self._randfunc(hLen)
-        # Step 2e
-        dbMask = self._mgf(ros, k-hLen-1)
-        # Step 2f
-        maskedDB = strxor(db, dbMask)
-        # Step 2g
-        seedMask = self._mgf(maskedDB, hLen)
-        # Step 2h
-        maskedSeed = strxor(ros, seedMask)
-        # Step 2i
-        em = b'\x00' + maskedSeed + maskedDB
-        # Step 3a (OS2IP)
-        em_int = bytes_to_long(em)
-        # Step 3b (RSAEP)
-        m_int = self._key._encrypt(em_int)
-        # Step 3c (I2OSP)
-        c = long_to_bytes(m_int, k)
-        return c
+        encoded = _JCrypto.PublicKey.RSA.oaep_encode(
+            _copy_bytes(None, None, message), k, self._hashObj, self._mgf,
+            self._label, self._randfunc,
+        )
+        return long_to_bytes(self._key._encrypt(bytes_to_long(encoded)), k)
     self.encrypt = encrypt
 
     def decrypt(ciphertext):
@@ -165,49 +133,11 @@ def PKCS1OAEP_Cipher(key, hashAlgo, mgfunc, label, randfunc):
             to decrypt using a public key).
         """
 
-        # See 7.1.2 in RFC3447
-        modBits = number_size(self._key.n)
-        k = ceil_div(modBits,8) # Convert from bits to bytes
-        hLen = self._hashObj.digest_size
-
-        # Step 1b and 1c
-        if len(ciphertext) != k or k<hLen+2:
+        k = ceil_div(number_size(self._key.n), 8)
+        if len(ciphertext) != k or k < self._hashObj.digest_size + 2:
             return Error("ValueError: Ciphertext with incorrect length.").unwrap()
-        # Step 2a (O2SIP)
-        ct_int = bytes_to_long(ciphertext)
-        # Step 2b (RSADP)
-        m_int = self._key._decrypt(ct_int)
-        # Complete step 2c (I2OSP)
-        em = long_to_bytes(m_int, k)
-        # Step 3a
-        lHash = self._hashObj.new(self._label).digest()
-        # Step 3b
-        y = em[0]
-        # y must be 0, but we MUST NOT check it here in order not to
-        # allow attacks like Manger's (http://dl.acm.org/citation.cfm?id=704143)
-        maskedSeed = em[1:hLen+1]
-        maskedDB = em[hLen+1:]
-        # Step 3c
-        seedMask = self._mgf(maskedDB, hLen)
-        # Step 3d
-        seed = strxor(maskedSeed, seedMask)
-        # Step 3e
-        dbMask = self._mgf(seed, k-hLen-1)
-        # Step 3f
-        db = strxor(maskedDB, dbMask)
-        # Step 3g
-        one_pos = hLen + db[hLen:].find(b'\x01')
-        lHash1 = db[:hLen]
-        invalid = bord(y) | int(one_pos < hLen)
-        hash_compare = strxor(lHash1, lHash)
-        for x in hash_compare:
-            invalid |= bord(x)
-        for x in db[hLen:one_pos]:
-            invalid |= bord(x)
-        if invalid != 0:
-            return Error("ValueError: Incorrect decryption.").unwrap()
-        # Step 4
-        return db[one_pos + 1:]
+        encoded = long_to_bytes(self._key._decrypt(bytes_to_long(ciphertext)), k)
+        return _JCrypto.PublicKey.RSA.oaep_decode(encoded, self._hashObj, self._mgf, self._label)
     self.decrypt = decrypt
     return self
 

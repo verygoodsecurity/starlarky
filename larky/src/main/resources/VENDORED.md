@@ -274,6 +274,15 @@ Written for Larky; no upstream file to pin and no header. Paths are relative to 
   header. Later edits ([#96](https://github.com/verygoodsecurity/starlarky/pull/96), [#97](https://github.com/verygoodsecurity/starlarky/pull/97), [#102](https://github.com/verygoodsecurity/starlarky/pull/102), [#185](https://github.com/verygoodsecurity/starlarky/pull/185), [#189](https://github.com/verygoodsecurity/starlarky/pull/189), [#250](https://github.com/verygoodsecurity/starlarky/pull/250), [#288](https://github.com/verygoodsecurity/starlarky/pull/288), [#583](https://github.com/verygoodsecurity/starlarky/pull/583), [#655](https://github.com/verygoodsecurity/starlarky/pull/655), [#718](https://github.com/verygoodsecurity/starlarky/pull/718)) did not
   move any file out of its range; `vendor_tests/Crypto/Util/test_Padding.star`
   now expects pycryptodome 3.23.0 error messages ([#718](https://github.com/verygoodsecurity/starlarky/pull/718)).
+- `PublicKey/RSA` delegates key consistency checks and private operations to
+  `jcrypto`. Imported factors still undergo primality checks unless the caller
+  passes the Larky-only keyword `check_primality=False` for a key from a source
+  that has verified them; the other consistency checks always run. Private
+  operations use Bouncy Castle's blinded CRT engine when the key has both
+  factors, and the result is checked with the public exponent.
+- `Cipher/PKCS1_OAEP` and `Signature/pss` delegate padding to Java and use
+  Bouncy Castle for MGF1 by default. Custom hash, mask and randomness callbacks
+  run on the calling Starlark thread.
 - Many files have no lines that differ between releases; their pin rests on
   the commit they were added in, not on their content.
 

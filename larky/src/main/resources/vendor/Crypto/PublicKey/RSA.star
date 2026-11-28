@@ -33,7 +33,6 @@ load("@stdlib//binascii", binascii="binascii")
 load("@stdlib//jcrypto", _JCrypto="jcrypto")
 load("@stdlib//larky", larky="larky")
 load("@stdlib//operator", "operator")
-load("@stdlib//sets", "sets")
 load("@stdlib//struct", struct="struct")
 load("@vendor//Crypto/Random", Random="Random")
 load("@vendor//Crypto/Util/py3compat", tobytes="tobytes", bord="bord", tostr="tostr")
@@ -41,7 +40,6 @@ load("@vendor//Crypto/Util/asn1", DerSequence="DerSequence")
 load("@vendor//Crypto/IO/PEM", PEM="PEM")
 load("@vendor//Crypto/Math/Numbers", Integer="Integer")
 load("@vendor//Crypto/Util/number", long_to_bytes="long_to_bytes", bytes_to_long="bytes_to_long")
-load("@vendor//Crypto/Math/Primality", test_probable_prime="test_probable_prime", generate_probable_prime="generate_probable_prime", COMPOSITE="COMPOSITE")
 load("@vendor//Crypto/PublicKey",
      _expand_subject_public_key_info="expand_subject_public_key_info",
      _create_subject_public_key_info="create_subject_public_key_info",
@@ -82,42 +80,18 @@ def _RsaKey(**kwargs):
 
     :undocumented: exportKey, publickey
     """
-    self = larky.mutablestruct(__name__='_RsaKey', __class__=_RsaKey)
-
-    def __init__(**kwargs):
-        """Build an RSA key.
-
-        :Keywords:
-          n : integer
-            The modulus.
-          e : integer
-            The public exponent.
-          d : integer
-            The private exponent. Only required for private keys.
-          p : integer
-            The first factor of the modulus. Only required for private keys.
-          q : integer
-            The second factor of the modulus. Only required for private keys.
-          u : integer
-            The CRT coefficient (inverse of p modulo q). Only required for
-            private keys.
-        """
-
-        input_set = sets.make(kwargs.keys())
-        public_set = sets.make(['n', 'e'])
-        private_set = sets.union(public_set, sets.make(['p', 'q', 'd', 'u']))
-        if not sets.is_subset(input_set, private_set) and not sets.is_subset(input_set, public_set):
-            fail('ValueError: Some RSA components are missing')
-        __dict__ = {}
-        for component, value in kwargs.items():
-            setattr(self, "_" + component, Integer(value))
-        if sets.is_equal(input_set, private_set):
-            self._dp = self._d.__int__() % (self._p.__int__() - 1)  # = (e⁻¹) mod (p-1)
-            self._dq = self._d.__int__() % (self._q.__int__() - 1)  # = (e⁻¹) mod (q-1)
-
-        return self
-
-    self = __init__(**kwargs)
+    names = ("n", "e", "d", "p", "q", "u")
+    fields = {"__name__": "_RsaKey", "__class__": _RsaKey}
+    for component in kwargs:
+        if component not in names:
+            fail("ValueError: Some RSA components are missing")
+    for component, value in kwargs.items():
+        fields["_" + component] = Integer(value)
+    if len(kwargs) == len(names):
+        d = fields["_d"].__int__()
+        fields["_dp"] = d % (fields["_p"].__int__() - 1)
+        fields["_dq"] = d % (fields["_q"].__int__() - 1)
+    self = _new_rsa_key(**fields)
 
     def n():
         return self._n.__int__()
@@ -151,6 +125,10 @@ def _RsaKey(**kwargs):
         return self._u.__int__()
     self.u = larky.property(u)
 
+    return self
+
+
+def _rsa_key_methods(self):
     def _to_dict():
         dikt = dict(n=int(self.n), e=int(self.e))
         if self.has_private():
@@ -159,30 +137,24 @@ def _RsaKey(**kwargs):
                         q=int(self.q),
                         u=int(self.u))
         return dikt
-    self._to_dict = _to_dict
 
     def size_in_bits():
         """Size of the RSA modulus in bits"""
         return self._n.size_in_bits()
-    self.size_in_bits = size_in_bits
 
     def size_in_bytes():
         """The minimal amount of bytes that can hold the RSA modulus"""
         return (self._n.size_in_bits() - 1) // 8 + 1
-    self.size_in_bytes = size_in_bytes
 
     def has_private():
         """Whether this is an RSA private key"""
         return hasattr(self, "_d")
-    self.has_private = has_private
 
     def can_encrypt():  # legacy
         return True
-    self.can_encrypt = can_encrypt
 
     def can_sign():     # legacy
         return True
-    self.can_sign = can_sign
 
     def public_key():
         """A matching RSA public key.
@@ -191,7 +163,6 @@ def _RsaKey(**kwargs):
             a new :class:`RsaKey` object
         """
         return _RsaKey(n=self._n, e=self._e)
-    self.public_key = public_key
 
     def __eq__(other):
         if self.has_private() != other.has_private():
@@ -201,11 +172,9 @@ def _RsaKey(**kwargs):
         if not self.has_private():
             return True
         return self.d == other.d
-    self.__eq__ = __eq__
 
     def __ne__(other):
         return not (self.__eq__(other))
-    self.__ne__ = __ne__
 
     def __repr__():
         if self.has_private():
@@ -219,15 +188,13 @@ def _RsaKey(**kwargs):
         return "RsaKey(n=%d, e=%d%s)" % (
             operator.index(self._n),
             operator.index(self._e), extra)
-    self.__repr__ = __repr__
 
     def __str__():
-        if has_private():
+        if hasattr(self, "_d"):
             key_type = "Private"
         else:
             key_type = "Public"
         return "%s RSA key" % key_type
-    self.__str__ = __str__
 
     def _encrypt(plaintext):
         if not (0 <= plaintext) and (plaintext < self.n):
@@ -235,22 +202,15 @@ def _RsaKey(**kwargs):
         b = _JCrypto.PublicKey.RSA.encrypt(dict(n=self.n, e=self.e), long_to_bytes(plaintext))
         return bytes_to_long(b)
         #return int(pow(Integer(plaintext), self._e, self._n))
-    self._encrypt = _encrypt
 
     def _decrypt(ciphertext):
-        if not (0 <= ciphertext) and (ciphertext < self.n):
-            fail('ValueError: Ciphertext too large')
         if not self.has_private():
             fail('TypeError: This is not a private key')
 
-        b = _JCrypto.PublicKey.RSA.decrypt(dict(n=self.n, d=self.d), long_to_bytes(ciphertext))
-        result = bytes_to_long(b)
-        # Verify no faults occurred
-        if ciphertext != pow(result, self.e, self.n):
-            fail('ValueError: Fault detected in RSA decryption')
-        return result
-
-    self._decrypt = _decrypt
+        key = dict(n=self.n, e=self.e, d=self.d)
+        if hasattr(self, "_p") and hasattr(self, "_q"):
+            key.update(p=self.p, q=self.q)
+        return _JCrypto.PublicKey.RSA.private_operation(key, ciphertext, rsa_key=self)
 
     def export_key(format='PEM', passphrase=None, pkcs=1,
                    protection=None, randfunc=None):
@@ -352,7 +312,7 @@ def _RsaKey(**kwargs):
 
         # DER format is always used, even in case of PEM, which simply
         # encodes it into BASE64.
-        if has_private():
+        if hasattr(self, "_d"):
             binary_key = DerSequence([0,
                                       self.n,
                                       self.e,
@@ -385,7 +345,6 @@ def _RsaKey(**kwargs):
                 _oid, DerSequence([self.n, self.e])
             )
 
-
         if format == 'DER':
             return binary_key
         if format == 'PEM':
@@ -395,41 +354,58 @@ def _RsaKey(**kwargs):
         fail(('ValueError: Unknown key format "{}". ' +
               'Cannot export the RSA key.').format(format))
 
-    self.export_key = export_key
     # Backward compatibility
-    self.exportKey = export_key
-    self.publickey = public_key
 
     # Methods defined in PyCrypto that we don't support anymore
     def sign(M, K):
         fail('NotImplementedError("Use module Crypto.Signature.pkcs1_15 instead")')
-    self.sign = sign
 
     def verify(M, signature):
         fail('NotImplementedError("Use module Crypto.Signature.pkcs1_15 instead")')
-    self.verify = verify
 
     def encrypt(plaintext, K):
         fail('NotImplementedError("Use module Crypto.Cipher.PKCS1_OAEP instead")')
-    self.encrypt = encrypt
 
     def decrypt(ciphertext):
         fail('NotImplementedError("Use module Crypto.Cipher.PKCS1_OAEP instead")')
-    self.decrypt = decrypt
 
     def blind(M, B):
         fail(" NotImplementedError")
-    self.blind = blind
 
     def unblind(M, B):
         fail(" NotImplementedError")
-    self.unblind = unblind
 
     def size():
         fail(" NotImplementedError")
-    self.size = size
 
-    return self
+    return {
+        "_to_dict": _to_dict,
+        "size_in_bits": size_in_bits,
+        "size_in_bytes": size_in_bytes,
+        "has_private": has_private,
+        "can_encrypt": can_encrypt,
+        "can_sign": can_sign,
+        "public_key": public_key,
+        "__eq__": __eq__,
+        "__ne__": __ne__,
+        "__repr__": __repr__,
+        "__str__": __str__,
+        "_encrypt": _encrypt,
+        "_decrypt": _decrypt,
+        "export_key": export_key,
+        "exportKey": export_key,
+        "publickey": public_key,
+        "sign": sign,
+        "verify": verify,
+        "encrypt": encrypt,
+        "decrypt": decrypt,
+        "blind": blind,
+        "unblind": unblind,
+        "size": size,
+    }
+
+
+_new_rsa_key = _mutablestruct_factory(_rsa_key_methods(None))
 
 
 def _generate(bits, randfunc=None, e=65537):
@@ -476,7 +452,7 @@ def _generate(bits, randfunc=None, e=65537):
     return _RsaKey(**rsaObj)
 
 
-def _construct(rsa_components, consistency_check=True):
+def _construct(rsa_components, consistency_check=True, *, check_primality=True):
     r"""Construct an RSA key from a tuple of valid RSA components.
 
     The modulus **n** must be the product of two primes.
@@ -509,6 +485,11 @@ def _construct(rsa_components, consistency_check=True):
         consistency_check (boolean):
             If ``True``, the library will verify that the provided components
             fulfil the main RSA properties.
+
+        check_primality (boolean):
+            Set to ``False`` for private keys from a trusted source that has
+            verified the factors. Other consistency checks still apply when
+            ``consistency_check`` is enabled.
 
     Raises:
         ValueError: when the key being imported fails the most basic RSA validity checks.
@@ -545,48 +526,13 @@ def _construct(rsa_components, consistency_check=True):
         # Build key object
         key = _RsaKey(n=n, e=e, d=d, p=p, q=q, u=u)
 
-    # Verify consistency of the key
     if consistency_check:
-
-        # Modulus and public exponent must be coprime
-        if e._value <= 1 or e._value >= n._value:
-            fail('ValueError: Invalid RSA public exponent')
-        if _JCrypto.Math.gcd(n._value, e._value) != 1:
-            fail('ValueError: RSA public exponent is not coprime to modulus')
-
-        # For RSA, modulus must be odd
-        if not n._value & 1:
-            fail('ValueError: RSA modulus is not odd')
-
-        if key.has_private():
-            # Modulus and private exponent must be coprime
-            if d._value <= 1 or d._value >= n._value:
-                fail('ValueError: Invalid RSA private exponent')
-            if _JCrypto.Math.gcd(n._value, d._value) != 1:
-                fail('ValueError: RSA private exponent is not coprime to modulus')
-            # Modulus must be product of 2 primes
-            if p._value * q._value != n._value:
-                fail('ValueError: RSA factors do not match modulus')
-            if test_probable_prime(p._value) == False:
-                fail('ValueError: RSA factor p is composite')
-            if test_probable_prime(q._value) == False:
-                fail('ValueError: RSA factor q is composite')
-            # See Carmichael theorem
-            phi = (p._value - 1) * (q._value - 1)
-            lcm = phi // Integer(p._value - 1).gcd(q._value - 1).__int__()
-            if (e._value * d._value % lcm) != 1:
-                fail('ValueError: Invalid RSA condition')
-            if hasattr(key, 'u'):
-                # CRT coefficient
-                if u._value <= 1 or u._value >= q._value:
-                    fail('ValueError: Invalid RSA component u')
-                if (p._value * u._value % q._value) != 1:
-                    fail('ValueError: Invalid RSA component u with p')
+        _JCrypto.PublicKey.RSA.validate_key(key._to_dict(), check_primality=check_primality)
 
     return key
 
 
-def _import_pkcs1_private(encoded, *kwargs):
+def _import_pkcs1_private(encoded, _passphrase, check_primality):
     # RSAPrivateKey ::= SEQUENCE {
     #           version Version,
     #           modulus INTEGER, -- n
@@ -608,10 +554,10 @@ def _import_pkcs1_private(encoded, *kwargs):
         return 'ValueError: No PKCS#1 encoding of an RSA private key', None
     return None, _construct(der.__getslice__(1,6) + [
             Integer(der.__getitem__(4)).inverse(der.__getitem__(5))
-        ])
+        ], check_primality=check_primality)
 
 
-def _import_pkcs1_public(encoded, *kwargs):
+def _import_pkcs1_public(encoded, _passphrase, check_primality):
     # RSAPublicKey ::= SEQUENCE {
     #           modulus INTEGER, -- n
     #           publicExponent INTEGER -- e
@@ -620,34 +566,40 @@ def _import_pkcs1_public(encoded, *kwargs):
     # TODO(Hack)...until I introduce safetywrap
     if not der:
         return "failed", None
-    return None, _construct(der._seq)
+    return None, _construct(der._seq, check_primality=check_primality)
 
 
-def _import_subjectPublicKeyInfo(encoded, *kwargs):
-    result = _JCrypto.PublicKey.import_keyDER(encoded, kwargs[0])
-    return None, _construct(result)
+def _import_der_with_java(encoded, passphrase, check_primality):
+    components, backing = _JCrypto.PublicKey.import_keyDER_with_backing(encoded, passphrase)
+    key = _construct(components, check_primality=check_primality)
+    if backing != None:
+        key._provider_key = backing
+    return key
+
+
+def _import_subjectPublicKeyInfo(encoded, passphrase, check_primality):
+    return None, _import_der_with_java(encoded, passphrase, check_primality)
     print(binascii.hexlify(encoded))
     algoid, encoded_key, params = _expand_subject_public_key_info(encoded)
     if algoid != _oid or params != None:
         return 'ValueError: No RSA subjectPublicKeyInfo', None
-    return _import_pkcs1_public(encoded_key)
+    return _import_pkcs1_public(encoded_key, passphrase, check_primality)
 
 
-def _import_x509_cert(encoded, *kwargs):
-    result = _JCrypto.PublicKey.import_keyDER(encoded, kwargs[0])
-    return None, _construct(result)
+def _import_x509_cert(encoded, passphrase, check_primality):
+    return None, _import_der_with_java(encoded, passphrase, check_primality)
     sp_info = _extract_subject_public_key_info(encoded)
-    return _import_subjectPublicKeyInfo(sp_info)
+    return _import_subjectPublicKeyInfo(sp_info, passphrase, check_primality)
 
 
-def _import_pkcs8(encoded, passphrase):
+def _import_pkcs8(encoded, passphrase, check_primality):
     k = _JCrypto.PublicKey.PKCS8_unwrap(encoded, passphrase)
     if k[0] != _oid:
         return 'ValueError("No PKCS#8 encoded RSA key")', None
-    return _import_keyDER(k[1], passphrase)
+    return _import_keyDER(k[1], passphrase, check_primality)
 
 
-def _import_keyDER(extern_key, passphrase):
+def _import_keyDER(extern_key, passphrase, check_primality):
     """Import an RSA key (public or private half), encoded in DER form."""
 
     decodings = (_import_pkcs1_private,
@@ -656,13 +608,13 @@ def _import_keyDER(extern_key, passphrase):
                  _import_x509_cert,
                  _import_pkcs8)
     for decoding in decodings:
-        error, result = decoding(extern_key, passphrase)
+        error, result = decoding(extern_key, passphrase, check_primality)
         if result:
             return None, result
     fail('ValueError("RSA key format is not supported")')
 
 
-def _import_openssh_private_rsa(data, password):
+def _import_openssh_private_rsa(data, password, check_primality):
     ssh_name, decrypted = import_openssh_private_generic(data, password)
     if ssh_name != "ssh-rsa":
         fail('ValueError: This SSH key is not RSA')
@@ -678,10 +630,10 @@ def _import_openssh_private_rsa(data, password):
     check_padding(padded)
 
     build = [Integer(0).from_bytes(x) for x in (n, e, d, q, p, iqmp)]
-    return _construct(build)
+    return _construct(build, check_primality=check_primality)
 
 
-def _import_key(extern_key, passphrase=None):
+def _import_key(extern_key, passphrase=None, *, check_primality=True):
     """Import an RSA key (public or private).
 
     Args:
@@ -708,6 +660,10 @@ def _import_key(extern_key, passphrase=None):
       passphrase (string or byte string):
         For private keys only, the pass phrase that encrypts the key.
 
+      check_primality (boolean):
+        Set to ``False`` for keys from a trusted source that has verified
+        the factors. The remaining consistency checks still run.
+
     Returns: An RSA key object (:class:`RsaKey`).
 
     Raises:
@@ -728,7 +684,7 @@ def _import_key(extern_key, passphrase=None):
     if extern_key.startswith(bytes('-----BEGIN OPENSSH PRIVATE KEY', encoding='utf-8')):
         text_encoded = tostr(extern_key)
         openssh_encoded, marker, enc_flag = PEM.decode(text_encoded, passphrase)
-        result = _import_openssh_private_rsa(openssh_encoded, passphrase)
+        result = _import_openssh_private_rsa(openssh_encoded, passphrase, check_primality)
         return result
 
     if extern_key.startswith(bytes('-----', encoding='utf-8')):
@@ -736,8 +692,7 @@ def _import_key(extern_key, passphrase=None):
         (der, marker, enc_flag) = PEM.decode(tostr(extern_key), passphrase)
         if enc_flag:
             passphrase = None
-        result = _JCrypto.PublicKey.import_keyDER(der, passphrase)
-        return _construct(result)
+        return _import_der_with_java(der, passphrase, check_primality)
     if extern_key.startswith(bytes('ssh-rsa ', encoding='utf-8')):
         # This is probably an OpenSSH key
         keystring = binascii.a2b_base64(extern_key.split(bytes([0x20]))[1])
@@ -750,11 +705,11 @@ def _import_key(extern_key, passphrase=None):
             keystring = keystring[4 + length:]
         e = Integer(0).from_bytes(keyparts[1])
         n = Integer(0).from_bytes(keyparts[2])
-        return _construct([n, e])
+        return _construct([n, e], check_primality=check_primality)
 
     if len(extern_key) > 0 and bord(extern_key[0]) == 0x30:
         # This is probably a DER encoded key
-        err, res = _import_keyDER(extern_key, passphrase)
+        err, res = _import_keyDER(extern_key, passphrase, check_primality)
         return res
 
     fail('ValueError: RSA key format is not supported')

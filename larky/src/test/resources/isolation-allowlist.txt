@@ -266,6 +266,7 @@ STATIC	com.verygood.security.larky.modules.codecs.UnicodeTables#foldLt:int[][]	s
 STATIC	com.verygood.security.larky.modules.codecs.UnicodeTables#foldLu:int[][]	static final array lookup table, written only in <clinit>; contents are mutable (make private or wrap)
 STATIC	com.verygood.security.larky.modules.codecs.UnicodeTables#foldMn:int[][]	static final array lookup table, written only in <clinit>; contents are mutable (make private or wrap)
 STATIC	com.verygood.security.larky.modules.crypto.CryptoMathModule#JACOBI_TABLE:int[]	static final array lookup table, written only in <clinit>; contents are mutable
+STATIC	com.verygood.security.larky.modules.crypto.CryptoPublicKeyModule$RsaPrivateKeyBacking#CLASS:com.verygood.security.larky.objects.LarkyNativeClass	frozen built-in type definition with an immutable dictionary; provider key parameters belong to each backing instance
 STATIC	com.verygood.security.larky.modules.crypto.Protocol.KDF.BCrypt#P_orig:int[]	static final array lookup table, written only in <clinit>; contents are mutable
 STATIC	com.verygood.security.larky.modules.crypto.Protocol.KDF.BCrypt#S_orig:int[]	static final array lookup table, written only in <clinit>; contents are mutable
 STATIC	com.verygood.security.larky.modules.crypto.Protocol.KDF.BCrypt#base64_code:char[]	static final array lookup table, written only in <clinit>; contents are mutable

@@ -661,6 +661,11 @@
       "name": "com.verygood.security.larky.modules.crypto.CryptoPublicKeyModule"
   },
   {
+      "allDeclaredMethods": true,
+      "allPublicMethods": true,
+      "name": "com.verygood.security.larky.modules.crypto.CryptoPublicKeyModule$RsaPrivateKeyBacking"
+  },
+  {
       "allDeclaredFields": true,
       "allDeclaredMethods": true,
       "allPublicMethods": true,

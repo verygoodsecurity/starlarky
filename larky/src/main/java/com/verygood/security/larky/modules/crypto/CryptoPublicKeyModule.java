@@ -1,5 +1,6 @@
 package com.verygood.security.larky.modules.crypto;
 
+
 import com.google.common.collect.ImmutableList;
 import com.google.common.flogger.FluentLogger;
 import java.io.ByteArrayInputStream;
@@ -23,22 +24,31 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import javax.annotation.Nullable;
 
 import com.verygood.security.larky.modules.crypto.Protocol.KDF.BCryptKDF;
 import com.verygood.security.larky.modules.crypto.PublicKey.LarkyDigitalSignatureAlgorithm;
 import com.verygood.security.larky.modules.crypto.PublicKey.LarkyEllipticCurveCryptography;
 import com.verygood.security.larky.modules.crypto.Util.CryptoUtils;
+import com.verygood.security.larky.modules.types.structs.SimpleStruct;
+import com.verygood.security.larky.objects.LarkyNativeClass;
+import com.verygood.security.larky.objects.LarkyNativeObject;
 
 import net.starlark.java.annot.Param;
 import net.starlark.java.annot.ParamType;
+import net.starlark.java.annot.StarlarkBuiltin;
 import net.starlark.java.annot.StarlarkMethod;
 import net.starlark.java.eval.Dict;
 import net.starlark.java.eval.EvalException;
+import net.starlark.java.eval.IntLimits;
 import net.starlark.java.eval.NoneType;
+import net.starlark.java.eval.Printer;
 import net.starlark.java.eval.Starlark;
 import net.starlark.java.eval.StarlarkBytes;
+import net.starlark.java.eval.StarlarkFloat;
 import net.starlark.java.eval.StarlarkInt;
 import net.starlark.java.eval.StarlarkList;
+import net.starlark.java.eval.StarlarkSemantics;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.StarlarkValue;
 import net.starlark.java.eval.Tuple;
@@ -84,6 +94,7 @@ import org.bouncycastle.openssl.PEMParser;
 import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter;
 import org.bouncycastle.openssl.jcajce.JcePEMDecryptorProviderBuilder;
 import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo;
+import org.bouncycastle.util.BigIntegers;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.VisibleForTesting;
 
@@ -93,6 +104,7 @@ public class CryptoPublicKeyModule implements StarlarkValue {
 
   public static final CryptoPublicKeyModule INSTANCE = new CryptoPublicKeyModule();
   private static final FluentLogger logger = FluentLogger.forEnclosingClass();
+  private static final StarlarkFloat RSA_FACTOR_ERROR_PROBABILITY = StarlarkFloat.of(1e-30);
 
   @StarlarkMethod(name = "RSA", structField = true)
   public CryptoPublicKeyModule RSA() {
@@ -171,24 +183,44 @@ public class CryptoPublicKeyModule implements StarlarkValue {
       })
     }, useStarlarkThread = true)
   public StarlarkList<StarlarkInt> importKeyDER(StarlarkBytes externKey, Object passPhraseO, StarlarkThread thread) throws EvalException {
-    List<BigInteger> components;
+    return rsaComponents(decodeScriptKey(externKey, passPhraseO), thread);
+  }
+
+  @StarlarkMethod(name = "import_keyDER_with_backing", documented = false,
+      parameters = {@Param(name = "externKey"), @Param(name = "passPhrase", allowedTypes = {
+          @ParamType(type = StarlarkBytes.class), @ParamType(type = NoneType.class)})},
+      useStarlarkThread = true)
+  public Tuple importKeyDERWithBacking(StarlarkBytes encoded, Object passphrase, StarlarkThread thread)
+      throws EvalException {
+    var decoded = decodeScriptKey(encoded, passphrase);
+    var key = decoded.privateKey();
+    Object backing = key != null && hasCanonicalCrt(key)
+        ? new RsaPrivateKeyBacking(key, thread) : Starlark.NONE;
+    return Tuple.of(rsaComponents(decoded, thread), backing);
+  }
+
+  private DecodedRsaKey decodeScriptKey(StarlarkBytes encoded, Object passPhraseO) throws EvalException {
     char[] passphrase = null;
     if (!Starlark.isNullOrNone(passPhraseO)) {
       passphrase = ((StarlarkBytes) passPhraseO).toCharArray(StandardCharsets.ISO_8859_1);
     }
 
     try {
-      components = decodeDERKey(externKey.toByteArray(), passphrase);
+      return decodeRsaKey(encoded.toByteArray(), passphrase);
     } catch (SignatureException | NoSuchAlgorithmException | IOException e) {
       throw new EvalException("ValueError: " + e.getMessage(), e);
     } catch (RuntimeException e) {
       // never let an internal exception escape to the script
       throw new EvalException("ValueError: RSA key format is not supported", e);
     }
+  }
+
+  private static StarlarkList<StarlarkInt> rsaComponents(DecodedRsaKey decoded, StarlarkThread thread) {
     // TODO(mahmoudimus): hack until I get this module to return key pairs
     //  basically, pycrypto needs p mod (q^-1) and discards the crt co-efficient
     //  but we need to be able to re-construct a PEM encoded key, so we will
     //  have to just lop this thing off if it's a private key. ew.
+    List<BigInteger> components = decoded.components();
     if (components.size() > 2) {
       components.remove(components.size() - 1); // remove the last item..
     }
@@ -197,25 +229,83 @@ public class CryptoPublicKeyModule implements StarlarkValue {
       components.stream().map(StarlarkInt::of).collect(Collectors.toList()));
   }
 
+  private record DecodedRsaKey(List<BigInteger> components, @Nullable RSAPrivateCrtKeyParameters privateKey) {
+    private DecodedRsaKey(List<BigInteger> components) {
+      this(components, null);
+    }
+  }
+
+  @StarlarkBuiltin(name = "_RsaPrivateKeyBacking", documented = false)
+  static final class RsaPrivateKeyBacking extends LarkyNativeObject {
+    private static final LarkyNativeClass<RsaPrivateKeyBacking> CLASS =
+        LarkyNativeClass.named("_RsaPrivateKeyBacking", RsaPrivateKeyBacking.class).build();
+
+    private final RSAPrivateCrtKeyParameters parameters;
+
+    private RsaPrivateKeyBacking(RSAPrivateCrtKeyParameters parameters, StarlarkThread thread) {
+      super(CLASS, Starlark.NONE, thread.mutability());
+      this.parameters = parameters;
+    }
+
+    @Override
+    public void repr(Printer printer, StarlarkSemantics semantics) {
+      printer.append("<RSA private key backing>");
+    }
+  }
+
+  @VisibleForTesting
+  @Nullable
+  static RSAPrivateCrtKeyParameters backedPrivateKey(Object rsaKey, @Nullable StarlarkThread thread) {
+    if (rsaKey instanceof SimpleStruct key
+        && key.rawField("_provider_key") instanceof RsaPrivateKeyBacking backing
+        && thread != null && backing.mutability() == thread.mutability()
+        && !backing.mutability().isFrozen()) {
+      return backing.parameters;
+    }
+    return null;
+  }
+
+  private static boolean hasCanonicalCrt(RSAPrivateCrtKeyParameters key) {
+    BigInteger p = key.getP();
+    BigInteger q = key.getQ();
+    BigInteger d = key.getExponent();
+    BigInteger n = key.getModulus();
+    BigInteger qInv = key.getQInv();
+    // RSA private operations reconstruct CRT parameters from d, p and q. Encoded CRT
+    // parameters can be reused only when they agree with that reconstruction.
+    return n.bitLength() <= IntLimits.MAX_MODPOW_BITS && d.signum() > 0 && d.compareTo(n) < 0
+        && p.compareTo(BigInteger.ONE) > 0 && p.compareTo(n) < 0
+        && q.compareTo(BigInteger.ONE) > 0 && q.compareTo(n) < 0
+        && key.getDP().equals(d.mod(p.subtract(BigInteger.ONE)))
+        && key.getDQ().equals(d.mod(q.subtract(BigInteger.ONE)))
+        && qInv.signum() > 0 && qInv.compareTo(p) < 0
+        && q.multiply(qInv).mod(p).equals(BigInteger.ONE);
+  }
+
   public List<BigInteger> decodeDERKey(byte[] externKey, char[] passPhrase) throws SignatureException, EvalException, NoSuchAlgorithmException, IOException {
+    return decodeRsaKey(externKey, passPhrase).components();
+  }
+
+  private DecodedRsaKey decodeRsaKey(byte[] externKey, char[] passPhrase)
+      throws SignatureException, EvalException, NoSuchAlgorithmException, IOException {
     List<Throwable> failures = new ArrayList<>();
     List<BigInteger> r;
 
     if (passPhrase != null) {
       r = _import_pkcs8_encrypted(externKey, passPhrase, failures);
-      if (!r.isEmpty()) return r;
+      if (!r.isEmpty()) return new DecodedRsaKey(r);
     }
     // see pycryptodome/RSA.py:_import_keyDER
     r = _importPKCS1Private(externKey, passPhrase, failures);
-    if (!r.isEmpty()) return r;
+    if (!r.isEmpty()) return new DecodedRsaKey(r);
     r = _import_pkcs1_public(externKey, passPhrase, failures);
-    if (!r.isEmpty()) return r;
+    if (!r.isEmpty()) return new DecodedRsaKey(r);
     r = _import_subjectPublicKeyInfo(externKey, passPhrase, failures);
-    if (!r.isEmpty()) return r;
+    if (!r.isEmpty()) return new DecodedRsaKey(r);
     r = _import_x509_cert(externKey, passPhrase, failures);
-    if (!r.isEmpty()) return r;
-    r = _import_pkcs8(externKey, passPhrase, failures);
-    if (!r.isEmpty()) return r;
+    if (!r.isEmpty()) return new DecodedRsaKey(r);
+    DecodedRsaKey pkcs8 = importPkcs8(externKey, failures);
+    if (pkcs8 != null) return pkcs8;
 
 
     StringBuilder sb = new StringBuilder();
@@ -256,31 +346,22 @@ public class CryptoPublicKeyModule implements StarlarkValue {
     return r;
   }
 
-  @NotNull
-  private List<BigInteger> _import_pkcs8(byte[] externKey, char[] passPhrase, List<Throwable> failures) throws IOException {
-    List<BigInteger> r = new ArrayList<>();
-    RSAPrivateCrtKeyParameters crtPrivParams;
+  @Nullable
+  private DecodedRsaKey importPkcs8(byte[] externKey, List<Throwable> failures) {
     try {
       // is this a possible PKCS#8-encoded key?
       AsymmetricKeyParameter keyParams = PrivateKeyFactory.createKey(externKey);
-      if (!(keyParams instanceof RSAPrivateCrtKeyParameters)) {
+      if (!(keyParams instanceof RSAPrivateCrtKeyParameters key)) {
         failures.add(new EvalException("No PKCS#8 encoded RSA private key"));
-        return r;
+        return null;
       }
-      crtPrivParams = (RSAPrivateCrtKeyParameters) keyParams;
-      r.addAll(ImmutableList.of(
-        crtPrivParams.getModulus(),
-        crtPrivParams.getPublicExponent(),
-        crtPrivParams.getExponent(),
-        crtPrivParams.getP(),
-        crtPrivParams.getQ(),
-        crtPrivParams.getP().modInverse(crtPrivParams.getQ()),
-        crtPrivParams.getQInv()));
+      var components = new ArrayList<>(List.of(key.getModulus(), key.getPublicExponent(),
+          key.getExponent(), key.getP(), key.getQ(), key.getP().modInverse(key.getQ()), key.getQInv()));
+      return new DecodedRsaKey(components, key);
     } catch (IOException | RuntimeException e) {
-      r.clear();
       failures.add(e);
+      return null;
     }
-    return r;
   }
 
   @NotNull
@@ -554,6 +635,211 @@ public class CryptoPublicKeyModule implements StarlarkValue {
       String.format("Unknown algorithm id: %s, supporting only RSA here", algOid.getId()));
   }
 
+  @StarlarkMethod(
+      name = "oaep_encode",
+      parameters = {
+          @Param(name = "message"), @Param(name = "size"), @Param(name = "hash"),
+          @Param(name = "mask"), @Param(name = "label"), @Param(name = "random")
+      },
+      useStarlarkThread = true)
+  public StarlarkBytes oaepEncode(StarlarkBytes message, StarlarkInt size, Object hash,
+      Object mask, StarlarkBytes label, Object random, StarlarkThread thread)
+      throws EvalException, InterruptedException {
+    return RsaPadding.encodeOaep(thread, message, size.toInt("modulus length"), hash, mask,
+        label, random);
+  }
+
+  @StarlarkMethod(
+      name = "oaep_decode",
+      parameters = {@Param(name = "block"), @Param(name = "hash"), @Param(name = "mask"),
+          @Param(name = "label")},
+      useStarlarkThread = true)
+  public StarlarkBytes oaepDecode(StarlarkBytes block, Object hash, Object mask,
+      StarlarkBytes label, StarlarkThread thread) throws EvalException, InterruptedException {
+    return RsaPadding.decodeOaep(thread, block, hash, mask, label);
+  }
+
+  @StarlarkMethod(
+      name = "mgf1",
+      parameters = {@Param(name = "seed"), @Param(name = "length"), @Param(name = "hash")},
+      useStarlarkThread = true)
+  public StarlarkBytes mgf1(StarlarkBytes seed, StarlarkInt length, Object hash,
+      StarlarkThread thread) throws EvalException, InterruptedException {
+    int size = Math.max(0, length.toInt("mask length"));
+    IntLimits.checkBits(8L * size, "RSA mask");
+    int hashSize = ScriptDigest.size(thread, hash, "digest_size");
+    if (size == 0) {
+      return StarlarkBytes.empty();
+    }
+    return StarlarkBytes.immutableOf(
+        RsaPadding.mgf1(thread, hash, seed.toByteArray(), size, hashSize));
+  }
+
+  @StarlarkMethod(
+      name = "pss_encode",
+      parameters = {@Param(name = "hash"), @Param(name = "bits"), @Param(name = "random"),
+          @Param(name = "mask"), @Param(name = "salt_length")},
+      useStarlarkThread = true)
+  public StarlarkBytes pssEncode(Object hash, StarlarkInt bits, Object random, Object mask,
+      StarlarkInt saltLength, StarlarkThread thread) throws EvalException, InterruptedException {
+    return RsaPadding.encodePss(thread, hash, bits.toInt("encoding bits"), random, mask,
+        saltLength.toInt("salt length"));
+  }
+
+  @StarlarkMethod(
+      name = "pss_verify",
+      parameters = {@Param(name = "hash"), @Param(name = "encoded"), @Param(name = "bits"),
+          @Param(name = "mask"), @Param(name = "salt_length")},
+      useStarlarkThread = true)
+  public NoneType pssVerify(Object hash, StarlarkBytes encoded, StarlarkInt bits, Object mask,
+      StarlarkInt saltLength, StarlarkThread thread) throws EvalException, InterruptedException {
+    RsaPadding.verifyPss(thread, hash, encoded, bits.toInt("encoding bits"), mask,
+        saltLength.toInt("salt length"));
+    return Starlark.NONE;
+  }
+
+  public NoneType validateRsaKey(Dict<?, ?> key) throws EvalException, InterruptedException {
+    return validateRsaKeyWithOptions(key, true);
+  }
+
+  @StarlarkMethod(name = "validate_key", parameters = {
+      @Param(name = "key"),
+      @Param(name = "check_primality", named = true, positional = false, defaultValue = "True")})
+  public NoneType validateRsaKeyWithOptions(Dict<?, ?> key, boolean checkPrimality)
+      throws EvalException, InterruptedException {
+    var components = Dict.cast(key, String.class, StarlarkInt.class, "RSA key");
+    BigInteger n = rsaComponent(components, "n");
+    BigInteger e = rsaComponent(components, "e");
+    if (e.compareTo(BigInteger.ONE) <= 0 || e.compareTo(n) >= 0) {
+      throw Starlark.errorf("ValueError: Invalid RSA public exponent");
+    }
+    if (!n.gcd(e).equals(BigInteger.ONE)) {
+      throw Starlark.errorf("ValueError: RSA public exponent is not coprime to modulus");
+    }
+    if (!n.testBit(0)) {
+      throw Starlark.errorf("ValueError: RSA modulus is not odd");
+    }
+    if (!components.containsKey("d")) {
+      return Starlark.NONE;
+    }
+    BigInteger d = rsaComponent(components, "d");
+    if (d.compareTo(BigInteger.ONE) <= 0 || d.compareTo(n) >= 0) {
+      throw Starlark.errorf("ValueError: Invalid RSA private exponent");
+    }
+    if (!n.gcd(d).equals(BigInteger.ONE)) {
+      throw Starlark.errorf("ValueError: RSA private exponent is not coprime to modulus");
+    }
+    BigInteger p = rsaComponent(components, "p");
+    BigInteger q = rsaComponent(components, "q");
+    checkRsaFactors(n, p, q);
+    IntLimits.checkModPow(d, n);
+    if (checkPrimality) {
+      checkRsaPrime(p, "p");
+      checkRsaPrime(q, "q");
+    }
+    BigInteger pMinusOne = p.subtract(BigInteger.ONE);
+    BigInteger qMinusOne = q.subtract(BigInteger.ONE);
+    BigInteger lcm = pMinusOne.divide(pMinusOne.gcd(qMinusOne)).multiply(qMinusOne);
+    if (!e.multiply(d).mod(lcm).equals(BigInteger.ONE)) {
+      throw Starlark.errorf("ValueError: Invalid RSA condition");
+    }
+    BigInteger u = rsaComponent(components, "u");
+    if (u.compareTo(BigInteger.ONE) <= 0 || u.compareTo(q) >= 0) {
+      throw Starlark.errorf("ValueError: Invalid RSA component u");
+    }
+    if (!p.multiply(u).mod(q).equals(BigInteger.ONE)) {
+      throw Starlark.errorf("ValueError: Invalid RSA component u with p");
+    }
+    return Starlark.NONE;
+  }
+
+  public StarlarkInt rsaPrivateOperation(Dict<?, ?> key, StarlarkInt ciphertext)
+      throws EvalException {
+    return rsaPrivateOperationForKey(key, ciphertext, Starlark.NONE, null);
+  }
+
+  @StarlarkMethod(
+      name = "private_operation",
+      parameters = {@Param(name = "key"), @Param(name = "ciphertext"),
+          @Param(name = "rsa_key", named = true, positional = false, defaultValue = "None")},
+      useStarlarkThread = true)
+  public StarlarkInt rsaPrivateOperationForKey(
+      Dict<?, ?> key, StarlarkInt ciphertext, Object rsaKey, @Nullable StarlarkThread thread)
+      throws EvalException {
+    var components = Dict.cast(key, String.class, StarlarkInt.class, "RSA key");
+    BigInteger n = rsaComponent(components, "n");
+    BigInteger e = rsaComponent(components, "e");
+    BigInteger d = rsaComponent(components, "d");
+    BigInteger input = ciphertext.toBigInteger();
+    if (input.signum() < 0 || input.compareTo(n) >= 0) {
+      throw Starlark.errorf("ValueError: Ciphertext too large");
+    }
+    if (e.signum() <= 0 || d.signum() <= 0) {
+      throw Starlark.errorf("ValueError: Invalid RSA exponent");
+    }
+    IntLimits.checkModPow(e, n);
+    IntLimits.checkModPow(d, n);
+    boolean hasFactors = components.containsKey("p") || components.containsKey("q");
+    try {
+      RSAKeyParameters parameters;
+      if (hasFactors) {
+        BigInteger p = rsaComponent(components, "p");
+        BigInteger q = rsaComponent(components, "q");
+        checkRsaFactors(n, p, q);
+        var backing = backedPrivateKey(rsaKey, thread);
+        if (backing != null && backing.getModulus().equals(n) && backing.getPublicExponent().equals(e)
+            && backing.getExponent().equals(d) && backing.getP().equals(p) && backing.getQ().equals(q)) {
+          parameters = backing;
+        } else {
+          parameters = new RSAPrivateCrtKeyParameters(n, e, d, p, q,
+              d.mod(p.subtract(BigInteger.ONE)), d.mod(q.subtract(BigInteger.ONE)), q.modInverse(p));
+        }
+      } else {
+        parameters = new RSAKeyParameters(true, n, d);
+      }
+      byte[] clear = decryptRsaBlock(parameters, BigIntegers.asUnsignedByteArray(input));
+      BigInteger result = new BigInteger(1, clear);
+      // RSABlindedEngine verifies the CRT result using the public exponent.
+      // Check the result here when decoding a key that has no CRT factors.
+      if (!hasFactors && !result.modPow(e, n).equals(input)) {
+        throw Starlark.errorf("ValueError: Fault detected in RSA decryption");
+      }
+      return StarlarkInt.of(result);
+    } catch (IllegalStateException e1) {
+      throw Starlark.errorf("ValueError: Fault detected in RSA decryption");
+    } catch (ArithmeticException | IllegalArgumentException | DataLengthException
+        | InvalidCipherTextException e1) {
+      throw Starlark.errorf("ValueError: Invalid RSA key or ciphertext");
+    }
+  }
+
+  private static BigInteger rsaComponent(Dict<String, StarlarkInt> key, String name)
+      throws EvalException {
+    StarlarkInt value = key.get(name);
+    if (value == null) {
+      throw Starlark.errorf("ValueError: Missing RSA component %s", name);
+    }
+    return value.toBigInteger();
+  }
+
+  private static void checkRsaFactors(BigInteger n, BigInteger p, BigInteger q)
+      throws EvalException {
+    if (p.compareTo(BigInteger.ONE) <= 0 || q.compareTo(BigInteger.ONE) <= 0
+        || p.compareTo(n) >= 0 || q.compareTo(n) >= 0 || !p.multiply(q).equals(n)) {
+      throw Starlark.errorf("ValueError: RSA factors do not match modulus");
+    }
+  }
+
+  private static void checkRsaPrime(BigInteger factor, String name)
+      throws EvalException, InterruptedException {
+    if (Thread.currentThread().isInterrupted()) {
+      throw new InterruptedException();
+    }
+    if (!CryptoMathModule.INSTANCE.isPrime(
+        StarlarkInt.of(factor), RSA_FACTOR_ERROR_PROBABILITY, Starlark.NONE)) {
+      throw Starlark.errorf("ValueError: RSA factor %s is composite", name);
+    }
+  }
 
   @StarlarkMethod(
     name = "decrypt",
@@ -582,11 +868,14 @@ public class CryptoPublicKeyModule implements StarlarkValue {
       finalRsaObj.get("n").toBigInteger(),
       finalRsaObj.get("d").toBigInteger());
 
-    AsymmetricBlockCipher rsaEngine = new RSABlindedEngine();
-    rsaEngine.init(false, privParams);
-    byte[] bytes;
-    bytes = rsaEngine.processBlock(cipherText, 0, cipherText.length);
-    return bytes;
+    return decryptRsaBlock(privParams, cipherText);
+  }
+
+  private static byte[] decryptRsaBlock(RSAKeyParameters key, byte[] ciphertext)
+      throws InvalidCipherTextException {
+    var engine = new RSABlindedEngine();
+    engine.init(false, key);
+    return engine.processBlock(ciphertext, 0, ciphertext.length);
   }
 
   @StarlarkMethod(

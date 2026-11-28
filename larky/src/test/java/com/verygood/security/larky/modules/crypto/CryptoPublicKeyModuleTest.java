@@ -10,9 +10,12 @@ import com.google.common.truth.Truth;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.Security;
+import java.security.interfaces.RSAPrivateCrtKey;
 
 import com.verygood.security.larky.modules.openssl.SSLUtils;
+import com.verygood.security.larky.modules.types.structs.SimpleStruct;
 import com.verygood.security.larky.modules.utils.NumOpsUtils;
 
 import net.starlark.java.eval.Dict;
@@ -20,6 +23,7 @@ import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.Module;
 import net.starlark.java.eval.Mutability;
 import net.starlark.java.eval.Starlark;
+import net.starlark.java.eval.StarlarkBytes;
 import net.starlark.java.eval.StarlarkInt;
 import net.starlark.java.eval.StarlarkList;
 import net.starlark.java.eval.StarlarkSemantics;
@@ -106,6 +110,47 @@ public class CryptoPublicKeyModuleTest {
   public void testMutability() {
     Mutability mutability = Mutability.create("test");
     StarlarkList<String> list = StarlarkList.newList(mutability);
+  }
+
+  @Test
+  public void importedPkcs8BackingBelongsToItsEvaluation() throws Exception {
+    var generator = KeyPairGenerator.getInstance("RSA", "SunRsaSign");
+    generator.initialize(1024);
+    var key = StarlarkBytes.immutableOf(generator.generateKeyPair().getPrivate().getEncoded());
+    try (Mutability first = Mutability.create("first"); Mutability second = Mutability.create("second")) {
+      var importer = StarlarkThread.createTransient(first, StarlarkSemantics.DEFAULT);
+      var other = StarlarkThread.createTransient(second, StarlarkSemantics.DEFAULT);
+      var imported = CryptoPublicKeyModule.INSTANCE.importKeyDERWithBacking(key, Starlark.NONE, importer);
+      var rsaKey = SimpleStruct.mutable(Dict.<String, Object>builder()
+          .put("_provider_key", imported.get(1)).build(first), importer);
+      Truth.assertThat(CryptoPublicKeyModule.backedPrivateKey(rsaKey, importer)).isNotNull();
+      Truth.assertThat(CryptoPublicKeyModule.backedPrivateKey(rsaKey, other)).isNull();
+    }
+  }
+
+  @Test
+  public void pkcs8WithDifferentCrtExponentsUsesReconstructedParameters() throws Exception {
+    var generator = KeyPairGenerator.getInstance("RSA", "SunRsaSign");
+    generator.initialize(1024);
+    var key = (RSAPrivateCrtKey) generator.generateKeyPair().getPrivate();
+    var algorithm = PrivateKeyInfo.getInstance(key.getEncoded()).getPrivateKeyAlgorithm();
+    var encodedKey = new org.bouncycastle.asn1.pkcs.RSAPrivateKey(key.getModulus(),
+        key.getPublicExponent(), key.getPrivateExponent(), key.getPrimeP(), key.getPrimeQ(),
+        key.getPrimeExponentP().add(BigInteger.ONE), key.getPrimeExponentQ(), key.getCrtCoefficient());
+    var encoded = StarlarkBytes.immutableOf(new PrivateKeyInfo(algorithm, encodedKey).getEncoded());
+    try (Mutability mutability = Mutability.create("import")) {
+      var thread = StarlarkThread.createTransient(mutability, StarlarkSemantics.DEFAULT);
+      var crypto = CryptoPublicKeyModule.INSTANCE;
+      var parts = crypto.importKeyDER(encoded, Starlark.NONE, thread);
+      Truth.assertThat(crypto.importKeyDERWithBacking(encoded, Starlark.NONE, thread).get(1))
+          .isEqualTo(Starlark.NONE);
+      var components = Dict.<String, StarlarkInt>builder()
+          .put("n", parts.get(0)).put("e", parts.get(1)).put("d", parts.get(2))
+          .put("p", parts.get(3)).put("q", parts.get(4)).buildImmutable();
+      var ciphertext = BigInteger.valueOf(42).modPow(key.getPublicExponent(), key.getModulus());
+      Truth.assertThat(crypto.rsaPrivateOperation(components, StarlarkInt.of(ciphertext)))
+          .isEqualTo(StarlarkInt.of(42));
+    }
   }
 
   @Test
