@@ -29,7 +29,6 @@ load("@stdlib//builtins", "builtins")
 load("@stdlib//jcrypto", _JCrypto="jcrypto")
 load("@stdlib//larky", "larky")
 load("@stdlib//math", math="math")
-load("@stdlib//operator", operator="operator")
 load("@stdlib//struct", struct="struct")
 load("@stdlib//types", "types")
 
@@ -278,65 +277,7 @@ def long_to_bytes(n, blocksize=0):
         an ``OverflowError`` exception is raised if :data:`n` does not fit.
     """
 
-    if operator.lt(n, 0) or operator.lt(blocksize, 0):
-        fail('raise ValueError("Values must be non-negative")')
-
-    # uncomment this for the faster native-Java version
-    # result = bytearray(
-    #     _JCrypto.Math.int_to_bytes(operator.index(n),
-    #                                blocksize,
-    #                                'big',
-    #                                False))
-    # if operator.eq(n, 0):
-    #     if len(result) == 0:
-    #         result = bytearray([0])
-    # return result
-
-    result = []
-
-    # Fill the first block independently from the value of n
-    bsr = blocksize
-    for _while_ in larky.while_true():
-        if bsr < 8:
-            break
-        result.insert(0, pack('>Q', int(n & 0xFFFFFFFFFFFFFFFF)))
-        n = n >> 64
-        bsr -= 8
-
-    for _while_ in larky.while_true():
-        if bsr < 4:
-            break
-        result.insert(0, pack('>I', int(n & 0xFFFFFFFF)))
-        n = n >> 32
-        bsr -= 4
-
-    for _while_ in larky.while_true():
-        if bsr <= 0:
-            break
-        result.insert(0, pack('>B', int(n & 0xFF)))
-        n = n >> 8
-        bsr -= 1
-
-    if operator.eq(n, 0):
-        if len(result) == 0:
-            bresult = b'\x00'
-        else:
-            bresult = b''.join(result)
-    else:
-        # The encoded number may exceed the block size
-        for _while_ in larky.while_true():
-            if n <= 0:
-                break
-            result.insert(0, pack('>Q', int(n & 0xFFFFFFFFFFFFFFFF)))
-            n = n >> 64
-
-        result[0] = result[0].lstrip(b'\x00')
-        bresult = b''.join(result)
-        # bresult has minimum length here
-        if blocksize > 0:
-            target_len = ((len(bresult) - 1) // blocksize + 1) * blocksize
-            bresult = b'\x00' * (target_len - len(bresult)) + bresult
-    return bresult
+    return _JCrypto.Math.long_to_bytes(n, blocksize)
 
 
 def bytes_to_long(s,  byteorder='big', signed=False):

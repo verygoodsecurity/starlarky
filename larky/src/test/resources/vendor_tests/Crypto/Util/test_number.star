@@ -29,6 +29,7 @@ load("@stdlib//math", math="math")
 load("@stdlib//binascii", unhexlify="unhexlify", hexlify="hexlify")
 load("@vendor//Crypto/Util/number", number="number")
 load("@vendor//Crypto/Util/number", long_to_bytes="long_to_bytes")
+load("@vendor//Crypto/Math/Numbers", Integer="Integer")
 load("@vendor//asserts","asserts")
 load("@stdlib//builtins","builtins")
 load("@stdlib//unittest","unittest")
@@ -161,12 +162,57 @@ def Long2Bytes_test_err1():
     asserts.assert_fails(lambda : long_to_bytes(-1), ".*?ValueError")
 
 
+def _long_to_bytes_reference(n, blocksize):
+    # long_to_bytes as its docstring specifies it: big endian, minimal length (one zero byte for
+    # 0), padded with zeros at the left to a multiple of blocksize when blocksize is positive.
+    digits = []
+    for _ in range(4096):
+        digits.insert(0, n % 256)
+        n = n // 256
+        if n == 0:
+            break
+    if blocksize > 0 and len(digits) % blocksize:
+        digits = [0] * (blocksize - len(digits) % blocksize) + digits
+    return bytes(digits)
+
+
+def Long2Bytes_matches_its_specification():
+    values = [0, 1, 0x7F, 0x80, 0xFF, 0x100, 0xFFFF, 0x10000, 0xFF00000000, 1 << 63, (1 << 64) - 1,
+              1 << 64, (1 << 64) + 1, 1 << 127, pow(2, 255) - 19, pow(2, 2047) + 12345, pow(3, 1000)]
+    for v in values:
+        for bs in [0, 1, 2, 3, 4, 5, 7, 8, 9, 16, 31, 32, 33, 256, 257]:
+            asserts.assert_that(long_to_bytes(v, bs)).is_equal_to(_long_to_bytes_reference(v, bs))
+    asserts.assert_that(type(long_to_bytes(1 << 100))).is_equal_to("bytes")
+
+
+def Long2Bytes_negative_blocksize_still_fails():
+    asserts.assert_fails(lambda: long_to_bytes(1, -1), ".*Values must be non-negative")
+
+
+def Long2Bytes_accepts_Integer():
+    for v in [0, 5, pow(2, 70), pow(2, 2047) + 12345]:
+        asserts.assert_that(long_to_bytes(Integer(v), 4)).is_equal_to(long_to_bytes(v, 4))
+    asserts.assert_fails(lambda: long_to_bytes(Integer(-1)), ".*Values must be non-negative")
+
+
+def Long2Bytes_rejects_other_types_and_huge_blocksizes():
+    asserts.assert_fails(lambda: long_to_bytes(None), ".*expected `int`; got NoneType")
+    asserts.assert_fails(lambda: long_to_bytes(True), ".*expected `int`; got bool")
+    asserts.assert_fails(lambda: long_to_bytes(5, 2.0), ".*blocksize.*expected `int`; got float")
+    asserts.assert_fails(lambda: long_to_bytes(1, 8193), ".*blocksize.*expected at most 8192")
+    asserts.assert_that(len(long_to_bytes(1, 8192))).is_equal_to(8192)
+
+
 def _testsuite():
     _suite = unittest.TestSuite()
     _suite.addTest(unittest.FunctionTestCase(test_ceil_div))
     # _suite.addTest(unittest.FunctionTestCase(test_getStrongPrime))
     _suite.addTest(unittest.FunctionTestCase(test_isPrime))
     _suite.addTest(unittest.FunctionTestCase(test_size))
+    _suite.addTest(unittest.FunctionTestCase(Long2Bytes_matches_its_specification))
+    _suite.addTest(unittest.FunctionTestCase(Long2Bytes_negative_blocksize_still_fails))
+    _suite.addTest(unittest.FunctionTestCase(Long2Bytes_accepts_Integer))
+    _suite.addTest(unittest.FunctionTestCase(Long2Bytes_rejects_other_types_and_huge_blocksizes))
     _suite.addTest(unittest.FunctionTestCase(Long2Bytes_test1))
     _suite.addTest(unittest.FunctionTestCase(Long2Bytes_test2))
     _suite.addTest(unittest.FunctionTestCase(Long2Bytes_test_err1))

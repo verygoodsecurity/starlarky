@@ -2,7 +2,10 @@ package com.verygood.security.larky.modules.crypto;
 
 import com.verygood.security.larky.modules.utils.ByteArrayUtil;
 import com.verygood.security.larky.modules.utils.NumOpsUtils;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import java.math.BigInteger;
+import org.bouncycastle.util.BigIntegers;
 import java.security.SecureRandom;
 import net.starlark.java.annot.Param;
 import net.starlark.java.annot.ParamType;
@@ -11,6 +14,7 @@ import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.Starlark;
 import net.starlark.java.eval.StarlarkBytes;
 import net.starlark.java.eval.StarlarkFloat;
+import net.starlark.java.eval.IntLimits;
 import net.starlark.java.eval.StarlarkInt;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.StarlarkValue;
@@ -174,6 +178,58 @@ public class CryptoMathModule implements StarlarkValue {
       return false;
     }
     throw Starlark.errorf("byteorder must be 'little' or 'big'");
+  }
+
+  /** The largest blocksize long_to_bytes accepts: the size of the largest int, in bytes. */
+  static final int MAX_LONG_TO_BYTES_BLOCKSIZE = IntLimits.MAX_BITS / 8;
+
+  /**
+   * Crypto.Util.number.long_to_bytes: big-endian with no leading zero bytes (a single zero byte
+   * for 0), then zeros added at the left up to a multiple of blocksize when blocksize is
+   * positive. n is an int or a value with __index__ (a Crypto.Math.Numbers.Integer).
+   */
+  @StarlarkMethod(name = "long_to_bytes", documented = false,
+      parameters = {@Param(name = "n"), @Param(name = "blocksize")}, useStarlarkThread = true)
+  public StarlarkBytes longToBytes(Object n, Object blocksize, StarlarkThread thread)
+      throws EvalException, InterruptedException {
+    BigInteger value = indexOf(n, thread);
+    if (value.signum() < 0) {
+      throw Starlark.errorf("raise ValueError(\"Values must be non-negative\")");
+    }
+    if (!(blocksize instanceof StarlarkInt)) {
+      throw Starlark.errorf("long_to_bytes(blocksize=…) expected `int`; got %s", Starlark.type(blocksize));
+    }
+    BigInteger sizeValue = ((StarlarkInt) blocksize).toBigInteger();
+    if (sizeValue.signum() < 0) {
+      throw Starlark.errorf("raise ValueError(\"Values must be non-negative\")");
+    }
+    if (sizeValue.compareTo(BigInteger.valueOf(MAX_LONG_TO_BYTES_BLOCKSIZE)) > 0) {
+      throw Starlark.errorf("long_to_bytes(blocksize=…) expected at most %d; got %s",
+          MAX_LONG_TO_BYTES_BLOCKSIZE, sizeValue);
+    }
+    int size = sizeValue.intValue();
+    byte[] minimal = value.signum() == 0 ? new byte[] {0} : BigIntegers.asUnsignedByteArray(value);
+    if (size == 0 || minimal.length % size == 0) {
+      return StarlarkBytes.immutableOf(minimal);
+    }
+    byte[] padded = new byte[(minimal.length / size + 1) * size];
+    System.arraycopy(minimal, 0, padded, padded.length - minimal.length, minimal.length);
+    return StarlarkBytes.immutableOf(padded);
+  }
+
+  private static BigInteger indexOf(Object n, StarlarkThread thread)
+      throws EvalException, InterruptedException {
+    if (n instanceof StarlarkInt) {
+      return ((StarlarkInt) n).toBigInteger();
+    }
+    if (Starlark.hasattr(thread.getSemantics(), n, "__index__")) {
+      Object index = Starlark.getattr(thread.mutability(), thread.getSemantics(), n, "__index__", null);
+      if (Starlark.call(thread, index, ImmutableList.of(), ImmutableMap.of())
+          instanceof StarlarkInt result) {
+        return result.toBigInteger();
+      }
+    }
+    throw Starlark.errorf("long_to_bytes(n=…) expected `int`; got %s", Starlark.type(n));
   }
 
   @StarlarkMethod(name = "int_to_bytes",
