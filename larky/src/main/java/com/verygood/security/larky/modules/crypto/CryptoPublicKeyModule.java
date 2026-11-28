@@ -706,7 +706,7 @@ public class CryptoPublicKeyModule implements StarlarkValue {
     if (count == values.length) {
       checkCrtModuli(values);
     }
-    return key(cls, exporter, thread, values, false, null);
+    return key(cls, exporter, thread, values, null, null);
   }
 
   @StarlarkMethod(name = "construct_key", documented = false,
@@ -759,7 +759,7 @@ public class CryptoPublicKeyModule implements StarlarkValue {
       if (consistencyCheck) {
         validateComponents(values[0], values[1], null, null, null, null, checkPrimality);
       }
-      return key(cls, exporter, thread, values, false, null);
+      return key(cls, exporter, thread, values, null, null);
     }
     BigInteger n = values[0];
     BigInteger e = values[1];
@@ -775,10 +775,9 @@ public class CryptoPublicKeyModule implements StarlarkValue {
     }
     // _RsaKey computes d mod (p - 1) and d mod (q - 1) before construct() checks the key
     checkCrtModuli(values);
-    if (consistencyCheck) {
-      validateComponents(n, e, d, values[3], values[4], values[5], checkPrimality);
-    }
-    return key(cls, exporter, thread, values, consistencyCheck, qInv);
+    BigInteger[] crtExponents = consistencyCheck
+        ? validateComponents(n, e, d, values[3], values[4], values[5], checkPrimality) : null;
+    return key(cls, exporter, thread, values, crtExponents, qInv);
   }
 
   /** _RsaKey's d % (p - 1) and d % (q - 1) when it has all six components. */
@@ -789,15 +788,16 @@ public class CryptoPublicKeyModule implements StarlarkValue {
   }
 
   /**
-   * A key of these components. {@code checked} is whether they passed the consistency checks, so
-   * that the key's private operation can use CRT parameters computed once.
+   * A key of these components. {@code crtExponents} (d mod (p - 1) and d mod (q - 1)) is set when
+   * they passed the consistency checks, so that the key's private operation can use CRT
+   * parameters computed once.
    */
   private static LarkyRsaKey key(Object cls, Object exporter, StarlarkThread thread,
-      BigInteger[] v, boolean checked, @Nullable BigInteger qInv) {
+      BigInteger[] v, @Nullable BigInteger[] crtExponents, @Nullable BigInteger qInv) {
     RSAPrivateCrtKeyParameters crt = null;
-    if (checked) {
+    if (crtExponents != null) {
       try {
-        crt = crtParameters(v[0], v[1], v[2], v[3], v[4], qInv);
+        crt = crtParameters(v[0], v[1], v[2], v[3], v[4], crtExponents[0], crtExponents[1], qInv);
       } catch (ArithmeticException | IllegalArgumentException notInvertible) {
         // the private operation computes them, and fails, as for an unchecked key
       }
@@ -883,9 +883,11 @@ public class CryptoPublicKeyModule implements StarlarkValue {
 
   /**
    * pycryptodome's construct() consistency checks, in its order and with its errors. A public key
-   * (no d) is checked up to the modulus.
+   * (no d) is checked up to the modulus. Returns d mod (p - 1) and d mod (q - 1) for a private key,
+   * which the checks compute, and null for a public key.
    */
-  static void validateComponents(BigInteger n, BigInteger e, @Nullable BigInteger d,
+  @Nullable
+  static BigInteger[] validateComponents(BigInteger n, BigInteger e, @Nullable BigInteger d,
       @Nullable BigInteger pi, @Nullable BigInteger qi, @Nullable BigInteger ui, boolean checkPrimality)
       throws EvalException, InterruptedException {
     if (e.compareTo(BigInteger.ONE) <= 0 || e.compareTo(n) >= 0) {
@@ -898,15 +900,19 @@ public class CryptoPublicKeyModule implements StarlarkValue {
       throw Starlark.errorf("ValueError: RSA modulus is not odd");
     }
     if (d == null) {
-      return;
+      return null;
     }
     if (d.compareTo(BigInteger.ONE) <= 0 || d.compareTo(n) >= 0) {
       throw Starlark.errorf("ValueError: Invalid RSA private exponent");
     }
     // When n == p * q, gcd(n, d) == 1 exactly when gcd(p, d) == 1 and gcd(q, d) == 1 (a prime
-    // dividing p * q divides p or q), which is cheaper. Same check, same place, same error.
+    // dividing p * q divides p or q), which is cheaper. Same check, same place, same error. n is
+    // odd (checked above), so p and q are odd, and when they are positive the safegcd coprimality
+    // test of Bouncy Castle answers gcd(m, d) == 1 in constant time, faster than BigInteger.gcd.
     boolean coprime;
-    if (pi != null && qi != null && pi.multiply(qi).equals(n)) {
+    if (pi != null && qi != null && pi.signum() > 0 && qi.signum() > 0 && pi.multiply(qi).equals(n)) {
+      coprime = BigIntegers.modOddIsCoprime(pi, d) && BigIntegers.modOddIsCoprime(qi, d);
+    } else if (pi != null && qi != null && pi.multiply(qi).equals(n)) {
       coprime = pi.gcd(d).equals(BigInteger.ONE) && qi.gcd(d).equals(BigInteger.ONE);
     } else {
       coprime = n.gcd(d).equals(BigInteger.ONE);
@@ -926,9 +932,12 @@ public class CryptoPublicKeyModule implements StarlarkValue {
     BigInteger qMinusOne = q.subtract(BigInteger.ONE);
     // e * d == 1 mod lcm(p - 1, q - 1) exactly when it holds mod p - 1 and mod q - 1: a number
     // is a multiple of the lcm iff it is a multiple of both. n is odd (checked above), so p and q
-    // are odd and both moduli are at least 2. This avoids the gcd the lcm needs.
-    BigInteger ed = e.multiply(d);
-    if (!ed.mod(pMinusOne).equals(BigInteger.ONE) || !ed.mod(qMinusOne).equals(BigInteger.ONE)) {
+    // are odd and both moduli are at least 2. This avoids the gcd the lcm needs. e * d and
+    // e * (d mod (p - 1)) are equal mod p - 1, and d mod (p - 1) is the key's CRT exponent.
+    BigInteger dp = d.mod(pMinusOne);
+    BigInteger dq = d.mod(qMinusOne);
+    if (!e.multiply(dp).mod(pMinusOne).equals(BigInteger.ONE)
+        || !e.multiply(dq).mod(qMinusOne).equals(BigInteger.ONE)) {
       throw Starlark.errorf("ValueError: Invalid RSA condition");
     }
     BigInteger u = requiredComponent(ui, "u");
@@ -938,6 +947,7 @@ public class CryptoPublicKeyModule implements StarlarkValue {
     if (!p.multiply(u).mod(q).equals(BigInteger.ONE)) {
       throw Starlark.errorf("ValueError: Invalid RSA component u with p");
     }
+    return new BigInteger[] {dp, dq};
   }
 
   @StarlarkMethod(name = "private_operation", parameters = {@Param(name = "key"), @Param(name = "ciphertext")})
@@ -1014,10 +1024,16 @@ public class CryptoPublicKeyModule implements StarlarkValue {
    */
   static RSAPrivateCrtKeyParameters crtParameters(BigInteger n, BigInteger e, BigInteger d,
       BigInteger p, BigInteger q, @Nullable BigInteger qInv) {
+    return crtParameters(n, e, d, p, q,
+        d.mod(p.subtract(BigInteger.ONE)), d.mod(q.subtract(BigInteger.ONE)), qInv);
+  }
+
+  /** As above, with d mod (p - 1) and d mod (q - 1) already computed. */
+  static RSAPrivateCrtKeyParameters crtParameters(BigInteger n, BigInteger e, BigInteger d,
+      BigInteger p, BigInteger q, BigInteger dp, BigInteger dq, @Nullable BigInteger qInv) {
     BigInteger coefficient = qInv != null && qInv.signum() > 0 && qInv.compareTo(p) < 0
         && q.multiply(qInv).mod(p).equals(BigInteger.ONE) ? qInv : q.modInverse(p);
-    return new RSAPrivateCrtKeyParameters(n, e, d, p, q,
-        d.mod(p.subtract(BigInteger.ONE)), d.mod(q.subtract(BigInteger.ONE)), coefficient);
+    return new RSAPrivateCrtKeyParameters(n, e, d, p, q, dp, dq, coefficient);
   }
 
   /** The RSA public operation on {@code value}, as Crypto.PublicKey.RSA's _encrypt did it. */

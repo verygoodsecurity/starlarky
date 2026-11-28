@@ -421,6 +421,20 @@ def RSATest_test_key_class():
     asserts.assert_fails(lambda: {key: 1}, ".*unhashable type")
 
 
+def RSATest_test_private_exponent_coprime_to_factors():
+    # d shares the factor p with n: the coprimality check fails before the later checks.
+    asserts.assert_fails(lambda: rsa.construct((n, e, p * 3, p, q)),
+                         ".*RSA private exponent is not coprime to modulus")
+    asserts.assert_fails(lambda: rsa.construct((n, e, q * 5, p, q), check_primality=False),
+                         ".*RSA private exponent is not coprime to modulus")
+    # Negative factors whose product is n (with u given, so construct() checks them): the
+    # coprimality check still runs, then they are rejected as factors.
+    asserts.assert_fails(lambda: rsa.construct((n, e, d, -p, -q, 5)),
+                         ".*RSA factors do not match modulus")
+    asserts.assert_fails(lambda: rsa.construct((n, e, p * 3, -p, -q, 5)),
+                         ".*RSA private exponent is not coprime to modulus")
+
+
 def _testsuite():
     _suite = unittest.TestSuite()
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_generate_1arg))
@@ -448,6 +462,7 @@ def _testsuite():
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_key_components_are_fixed))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_unchecked_key_is_checked_when_used))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_key_class))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_private_exponent_coprime_to_factors))
     return _suite
 
 
