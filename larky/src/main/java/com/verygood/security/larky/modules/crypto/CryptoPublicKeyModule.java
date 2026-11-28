@@ -295,6 +295,12 @@ public class CryptoPublicKeyModule implements StarlarkValue {
       r = _import_pkcs8_encrypted(externKey, passPhrase, failures);
       if (!r.isEmpty()) return new DecodedRsaKey(r);
     }
+    // A PKCS#8 PrivateKeyInfo (INTEGER, SEQUENCE, OCTET STRING, ...) matches none of the decoders
+    // tried before it below, so trying it first gives the same result without their failures.
+    if (passPhrase == null && isPkcs8Shape(externKey)) {
+      DecodedRsaKey pkcs8 = importPkcs8(externKey, failures);
+      if (pkcs8 != null) return pkcs8;
+    }
     // see pycryptodome/RSA.py:_import_keyDER
     r = _importPKCS1Private(externKey, passPhrase, failures);
     if (!r.isEmpty()) return new DecodedRsaKey(r);
@@ -347,6 +353,37 @@ public class CryptoPublicKeyModule implements StarlarkValue {
   }
 
   @Nullable
+  /**
+   * p^-1 mod q (pycryptodome's u), from the key's CRT coefficient qInv = q^-1 mod p when that is
+   * right: q * qInv = 1 + k * p, so p * (-k) = 1 mod q. Several times cheaper than modInverse. Any
+   * coefficient that does not check out falls back to BigInteger.modInverse, as before.
+   */
+  static BigInteger pInverseModQ(BigInteger p, BigInteger q, @Nullable BigInteger qInv) {
+    if (qInv != null && qInv.signum() > 0 && p.signum() > 0 && q.signum() > 0) {
+      BigInteger[] qr = BigInteger.ONE.subtract(q.multiply(qInv)).divideAndRemainder(p);
+      if (qr[1].signum() == 0) {
+        BigInteger u = qr[0].mod(q);
+        if (p.multiply(u).mod(q).equals(BigInteger.ONE)) {
+          return u;
+        }
+      }
+    }
+    return p.modInverse(q);
+  }
+
+  /** The top-level shape of a PKCS#8 PrivateKeyInfo: version, algorithm, then the key octets. */
+  private static boolean isPkcs8Shape(byte[] encoded) {
+    try {
+      ASN1Sequence seq = ASN1Sequence.getInstance(encoded);
+      return seq.size() >= 3 && seq.size() <= 5
+          && seq.getObjectAt(0) instanceof ASN1Integer
+          && seq.getObjectAt(1) instanceof ASN1Sequence
+          && seq.getObjectAt(2) instanceof org.bouncycastle.asn1.ASN1OctetString;
+    } catch (RuntimeException notDer) {
+      return false;
+    }
+  }
+
   private DecodedRsaKey importPkcs8(byte[] externKey, List<Throwable> failures) {
     try {
       // is this a possible PKCS#8-encoded key?
@@ -356,7 +393,8 @@ public class CryptoPublicKeyModule implements StarlarkValue {
         return null;
       }
       var components = new ArrayList<>(List.of(key.getModulus(), key.getPublicExponent(),
-          key.getExponent(), key.getP(), key.getQ(), key.getP().modInverse(key.getQ()), key.getQInv()));
+          key.getExponent(), key.getP(), key.getQ(), pInverseModQ(key.getP(), key.getQ(), key.getQInv()),
+          key.getQInv()));
       return new DecodedRsaKey(components, key);
     } catch (IOException | RuntimeException e) {
       failures.add(e);
@@ -462,7 +500,7 @@ public class CryptoPublicKeyModule implements StarlarkValue {
         privParams.getPrivateExponent(),
         privParams.getPrime1(),
         privParams.getPrime2(),
-        privParams.getPrime1().modInverse(privParams.getPrime2()),
+        pInverseModQ(privParams.getPrime1(), privParams.getPrime2(), privParams.getCoefficient()),
         privParams.getCoefficient()));
     } catch (RuntimeException e) {
       // not a PKCS#1 RSA private key: malformed/truncated DER, a different structure
@@ -726,7 +764,18 @@ public class CryptoPublicKeyModule implements StarlarkValue {
     if (d.compareTo(BigInteger.ONE) <= 0 || d.compareTo(n) >= 0) {
       throw Starlark.errorf("ValueError: Invalid RSA private exponent");
     }
-    if (!n.gcd(d).equals(BigInteger.ONE)) {
+    // When n == p * q, gcd(n, d) == 1 exactly when gcd(p, d) == 1 and gcd(q, d) == 1 (a prime
+    // dividing p * q divides p or q), which is cheaper. Same check, same place, same error.
+    StarlarkInt pi = components.get("p");
+    StarlarkInt qi = components.get("q");
+    boolean coprime;
+    if (pi != null && qi != null && pi.toBigInteger().multiply(qi.toBigInteger()).equals(n)) {
+      coprime = pi.toBigInteger().gcd(d).equals(BigInteger.ONE)
+          && qi.toBigInteger().gcd(d).equals(BigInteger.ONE);
+    } else {
+      coprime = n.gcd(d).equals(BigInteger.ONE);
+    }
+    if (!coprime) {
       throw Starlark.errorf("ValueError: RSA private exponent is not coprime to modulus");
     }
     BigInteger p = rsaComponent(components, "p");
@@ -739,8 +788,11 @@ public class CryptoPublicKeyModule implements StarlarkValue {
     }
     BigInteger pMinusOne = p.subtract(BigInteger.ONE);
     BigInteger qMinusOne = q.subtract(BigInteger.ONE);
-    BigInteger lcm = pMinusOne.divide(pMinusOne.gcd(qMinusOne)).multiply(qMinusOne);
-    if (!e.multiply(d).mod(lcm).equals(BigInteger.ONE)) {
+    // e * d == 1 mod lcm(p - 1, q - 1) exactly when it holds mod p - 1 and mod q - 1: a number
+    // is a multiple of the lcm iff it is a multiple of both. n is odd (checked above), so p and q
+    // are odd and both moduli are at least 2. This avoids the gcd the lcm needs.
+    BigInteger ed = e.multiply(d);
+    if (!ed.mod(pMinusOne).equals(BigInteger.ONE) || !ed.mod(qMinusOne).equals(BigInteger.ONE)) {
       throw Starlark.errorf("ValueError: Invalid RSA condition");
     }
     BigInteger u = rsaComponent(components, "u");
