@@ -12,7 +12,10 @@ import os
 import base64
 import dataclasses
 import hashlib
+import importlib
 import json
+import sys
+from abc import ABC
 from importlib.util import spec_from_loader, module_from_spec
 from importlib.machinery import SourceFileLoader
 
@@ -46,6 +49,10 @@ def load_module(name, path):
     return module
 
 
+# (old, new) text substitutions applied to a file before load() executes it
+replacements = ()
+
+
 def preprocess_input_text(text):
     result = text
     for replacement in replacements:
@@ -57,18 +64,39 @@ bazel_package_dir = "."
 bazel_workspace_dir = "."
 
 
-def load(filename, *args):
-    if filename.startswith('@'):
-        return
-    elif filename.startswith(':'):
-        filename = os.path.join(bazel_package_dir, filename[1:])
-    elif filename.startswith('//'):
-        split = filename[2:].split(':')
-        filename = os.path.join(bazel_workspace_dir, split[0], split[1])
+def load(filename, *symbols, **aliases):
+    """
+    Starlark's load(): binds each requested symbol in the caller's globals,
+    load("@stdlib//json", "json") or load("@vendor//Crypto/Hash/HMAC", h="HMAC").
 
-    src_file_content = open(filename).read()
-    processed_file_content = preprocess_input_text(src_file_content)
-    exec(processed_file_content, globals(), globals())
+    A "@repo//a/b" label imports the Python module a.b (Larky's stdlib and
+    vendor modules port Python's: @stdlib//json is json, @vendor//Crypto/...
+    is pycryptodome). A Larky module exports a struct named after itself,
+    which is the Python module; any other symbol is the module's attribute.
+    Other labels name a file, which is executed in this module's globals.
+    """
+    if filename.startswith('@'):
+        path = filename[1:].split('//', 1)[-1]
+        module = importlib.import_module(path.replace('/', '.'))
+        namespace = dict(vars(module), **{path.rsplit('/', 1)[-1]: module})
+    else:
+        if filename.startswith(':'):
+            filename = os.path.join(bazel_package_dir, filename[1:])
+        elif filename.startswith('//'):
+            split = filename[2:].split(':')
+            filename = os.path.join(bazel_workspace_dir, split[0], split[1])
+
+        with open(filename) as f:
+            src_file_content = f.read()
+        processed_file_content = preprocess_input_text(src_file_content)
+        exec(processed_file_content, globals(), globals())
+        namespace = globals()
+
+    caller = sys._getframe(1).f_globals
+    for local, symbol in [(s, s) for s in symbols] + list(aliases.items()):
+        if symbol not in namespace:
+            raise ImportError(f"file '{filename}' does not contain symbol '{symbol}'")
+        caller[local] = namespace[symbol]
 
 
 def __dataclass_eq(left, right):
