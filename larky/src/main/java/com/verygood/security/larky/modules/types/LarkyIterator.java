@@ -63,12 +63,12 @@ public abstract class LarkyIterator implements HasBinary, LarkyObject, StarlarkI
     if (obj instanceof LarkyIterator) {
       return (LarkyIterator) obj;
     } else if (obj instanceof String) {
-      return LarkyStringIterator.of((String) obj, thread);
+      return LarkyStringIterator.of((String) obj);
     } else if (obj instanceof StarlarkIterable) {
       final Iterable<?> iterable = Starlark.toIterable(obj);
-      return LarkyIterableIterator.of(iterable, thread);  // TODO: fromIterable()?
+      return LarkyIterableIterator.of(iterable);  // TODO: fromIterable()?
     } else if (obj instanceof Iterable) {
-      return LarkyIterableIterator.of((Iterable<?>) obj, thread);  // TODO: fromIterable()?
+      return LarkyIterableIterator.of((Iterable<?>) obj);  // TODO: fromIterable()?
     } else if (obj instanceof LarkyObject) {
       return LarkyObjectIterator.of((LarkyObject) obj, thread);
     }
@@ -172,7 +172,7 @@ public abstract class LarkyIterator implements HasBinary, LarkyObject, StarlarkI
       this.length = obj.length();
     }
 
-    public static LarkyStringIterator of(String obj, StarlarkThread thread) {
+    public static LarkyStringIterator of(String obj) {
       final LarkyStringIterator rval = new LarkyStringIterator(obj);
       return rval;
     }
@@ -205,7 +205,7 @@ public abstract class LarkyIterator implements HasBinary, LarkyObject, StarlarkI
       this.type = StarlarkUtil.richType(obj) + "_iterator";
     }
 
-    public static LarkyIterableIterator of(Iterable<?> obj, StarlarkThread thread) {
+    public static LarkyIterableIterator of(Iterable<?> obj) {
       final LarkyIterableIterator rval = new LarkyIterableIterator(obj);
       return rval;
     }
