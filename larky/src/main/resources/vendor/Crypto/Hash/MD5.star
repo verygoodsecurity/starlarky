@@ -152,6 +152,7 @@ def _pbkdf2_hmac_assist(inner, outer, first_digest, iterations):
 
 
 MD5 = larky.struct(
+    _larky_stock_hash=_JCrypto.Hash.stock_hash("MD5"),
     digest_size=digest_size,
     block_size=block_size,
     new=new,

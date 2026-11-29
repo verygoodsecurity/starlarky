@@ -141,6 +141,7 @@ def _pbkdf2_hmac_assist(inner, outer, first_digest, iterations):
 
 
 SHA224 = larky.struct(
+    _larky_stock_hash=_JCrypto.Hash.stock_hash("SHA224"),
     digest_size=digest_size,
     block_size=block_size,
     new=new,
