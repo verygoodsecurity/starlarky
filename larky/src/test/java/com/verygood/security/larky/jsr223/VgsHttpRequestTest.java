@@ -141,6 +141,28 @@ public class VgsHttpRequestTest {
   }
 
   @Test
+  public void settingAPropertyWithoutAnEvaluationFailsClosed() throws Exception {
+    var engine = new LarkyScriptEngine();
+    var file = (ParsedStarFile) engine.eval("""
+        load("@stdlib//urllib/request", "Request")
+        def make():
+            return Request("https://example.test/", data=b"one")
+        """);
+    try (var mutability = Mutability.create("request-setter")) {
+      var thread = StarlarkThread.createTransient(mutability, LarkySemantics.LARKY_SEMANTICS);
+      // made under a mutability that is still open, so it is not frozen
+      var request = (UrllibRequest) engine.invokeMethodInScope(thread, file, "make");
+      // full_url and data run Starlark code when set, which needs the evaluation's thread
+      var url = assertThrows(IllegalStateException.class,
+          () -> request.setField("full_url", "https://other.test/", null));
+      assertThat(url).hasMessageThat().contains("setting full_url needs an active evaluation");
+      var data = assertThrows(IllegalStateException.class,
+          () -> request.setField("data", "two", null));
+      assertThat(data).hasMessageThat().contains("setting data needs an active evaluation");
+    }
+  }
+
+  @Test
   public void headerItemsConsumesCustomIterableOnce() throws Exception {
     var file = (ParsedStarFile) new LarkyScriptEngine().eval("""
         load("@stdlib//larky", "larky")

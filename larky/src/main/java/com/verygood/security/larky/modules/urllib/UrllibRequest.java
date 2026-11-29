@@ -226,8 +226,11 @@ public class UrllibRequest extends LarkyNativeObject {
     return callField(thread, "{}#{}", "format", url, tag);
   }
 
-  private void setFullUrl(Object url, StarlarkThread thread) throws EvalException, InterruptedException {
+  private void setFullUrl(Object url, @Nullable StarlarkThread thread) throws EvalException, InterruptedException {
     checkMutable();
+    if (thread == null) {
+      throw new IllegalStateException("setting full_url needs an active evaluation");
+    }
     // unwrap('<URL:type://host/path>') --> 'type://host/path'
     String unwrapped = UrlParts.unwrap(
         url instanceof String text ? text : Starlark.str(url, thread.getSemantics()), thread);
@@ -237,8 +240,11 @@ public class UrllibRequest extends LarkyNativeObject {
     callAttr(thread, "_parse");
   }
 
-  private void setData(Object value, StarlarkThread thread) throws EvalException, InterruptedException {
+  private void setData(Object value, @Nullable StarlarkThread thread) throws EvalException, InterruptedException {
     checkMutable();
+    if (thread == null) {
+      throw new IllegalStateException("setting data needs an active evaluation");
+    }
     if (data == null || !Starlark.checkedEquals(value, data)) {
       data = value;
       // If the data changes, the Content-length header is most probably for the previous value (issue 16464).
