@@ -69,13 +69,21 @@ public final class RegexPattern implements StarlarkValue {
     this.py = py;
   }
 
+  // A pattern method called on the facade is a script error, not a NullPointerException.
+  private Pattern compiledPattern() throws EvalException {
+    if (pattern == null) {
+      throw Starlark.errorf("re: this Pattern has no compiled pattern; use compile() or py_compile()");
+    }
+    return pattern;
+  }
+
   public Map<String, Integer> namedGroups() {
     return pattern.namedGroups();
   }
 
   @Override
   public void str(Printer printer, StarlarkSemantics semantics) {
-    printer.append(py != null ? py.source : pattern.toString());
+    printer.append(py != null ? py.source : pattern != null ? pattern.toString() : "<re2j Pattern>");
   }
 
   @StarlarkMethod(
@@ -367,13 +375,13 @@ public final class RegexPattern implements StarlarkValue {
       name = "flags",
       doc = ""
   )
-  public StarlarkInt flags() {
-    return StarlarkInt.of(pattern.flags());
+  public StarlarkInt flags() throws EvalException {
+    return StarlarkInt.of(compiledPattern().flags());
   }
 
   @StarlarkMethod(name = "pattern", doc = "")
-  public String pattern() {
-    return py != null ? py.source : pattern.pattern();
+  public String pattern() throws EvalException {
+    return py != null ? py.source : compiledPattern().pattern();
   }
 
   /** The RE2 source of the compiled pattern (for py_compile patterns, the translation). */
@@ -396,7 +404,7 @@ public final class RegexPattern implements StarlarkValue {
   public RegexMatcher matcher(Object inputO) throws EvalException {
     if(String.class.isAssignableFrom(inputO.getClass())) {
       String input = (String) inputO;
-      return new RegexMatcher(this, pattern.matcher(input), input);
+      return new RegexMatcher(this, compiledPattern().matcher(input), input);
     }
 
     byte[] input;
@@ -411,7 +419,7 @@ public final class RegexPattern implements StarlarkValue {
     } else {
       throw new EvalException("Invalid larky byte type! " + inputO.getClass());
     }
-    return new RegexMatcher(this, pattern.matcher(input), new ByteArrayCharSequence(input));
+    return new RegexMatcher(this, compiledPattern().matcher(input), new ByteArrayCharSequence(input));
   }
 
   static class ByteArrayCharSequence implements CharSequence {
@@ -536,7 +544,8 @@ public final class RegexPattern implements StarlarkValue {
               defaultValue = "0"
           )
       })
-  public StarlarkList<Object> split(String input, StarlarkInt limit) {
+  public StarlarkList<Object> split(String input, StarlarkInt limit) throws EvalException {
+    compiledPattern();
     Object[] strings = _py_re_split_impl(input, limit.toIntUnchecked());
     return StarlarkList.immutableCopyOf(Arrays.asList(strings));
   }
@@ -633,8 +642,8 @@ public final class RegexPattern implements StarlarkValue {
       doc = "Returns the number of subgroups in this pattern.\n" +
           "the number of subgroups; the overall match (group 0) does not count\n"
   )
-  public StarlarkInt groupCount() {
-    return StarlarkInt.of(pattern.groupCount());
+  public StarlarkInt groupCount() throws EvalException {
+    return StarlarkInt.of(compiledPattern().groupCount());
   }
 
 //    @StarlarkMethod(

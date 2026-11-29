@@ -3,6 +3,7 @@
 load("@vendor//asserts", "asserts")
 load("@stdlib//unittest", "unittest")
 load("@stdlib//re", "re")
+load("@stdlib//re2j", re2j="re2j")
 
 
 def _test_compile():
@@ -222,6 +223,20 @@ def _test_finditer():
         ["asdf", ""])
 
 
+def _test_pattern_module_has_no_pattern():
+    # The native Pattern module only compiles patterns: a pattern method called on it is a
+    # Starlark error, not a Java NullPointerException.
+    for call in [
+        lambda: re2j.Pattern.matcher("x"),
+        lambda: re2j.Pattern.split("x"),
+        lambda: re2j.Pattern.flags(),
+        lambda: re2j.Pattern.pattern(),
+        lambda: re2j.Pattern.group_count(),
+    ]:
+        asserts.assert_fails(call, ".*has no compiled pattern.*")
+    asserts.assert_that(str(re2j.Pattern)).is_equal_to("<re2j Pattern>")
+
+
 def _suite():
     _suite = unittest.TestSuite()
     _suite.addTest(unittest.FunctionTestCase(_test_compile))
@@ -238,6 +253,7 @@ def _suite():
     _suite.addTest(unittest.FunctionTestCase(_test_split))
     _suite.addTest(unittest.FunctionTestCase(_test_findall))
     _suite.addTest(unittest.FunctionTestCase(_test_finditer))
+    _suite.addTest(unittest.FunctionTestCase(_test_pattern_module_has_no_pattern))
     return _suite
 
 
