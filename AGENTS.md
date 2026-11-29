@@ -176,7 +176,7 @@ for both the `.star` files and the Java code; the rest are for authors and revie
 - Define the class with `LarkyNativeClass` and extend `LarkyNativeObject` (see CONTRIBUTING.md).
   Do not hand-write attribute dispatch, and do not add another base class for objects.
 - A plain attribute is a field of the Java class. Do not give each instance a dict for its state:
-  for a request that was 0.75 to 1 KB per instance.
+  for a request, that dict cost 0.75 to 1 KB per instance.
 - `__dict__` is not a contract for hosts. A host reads a result by attribute name or through the
   class's Java methods.
 - Code that reads or writes a field with a thread in hand passes it (`Structure.Threaded`,
