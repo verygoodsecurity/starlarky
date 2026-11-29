@@ -229,8 +229,17 @@ public class LarkyPyObject implements
 
     // Objects compare by identity unless one of them has an __eq__, which then decides. An error
     // raised by __eq__ propagates (as an unchecked evaluation error, since equals() cannot throw
-    // EvalException) instead of reading as "not equal", as in Python.
-    final StarlarkThread thread = CurrentEvaluation.requireThread();
+    // EvalException) instead of reading as "not equal", as in Python. Only running an __eq__ needs
+    // an evaluation: without one, objects that have none still compare by identity, and an __eq__
+    // fails closed (IllegalStateException), as struct callbacks do; hosts run it through
+    // StarlarkInterop.
+    StarlarkThread thread = CurrentEvaluation.currentOrNull();
+    if (thread == null) {
+      if (!definesEq(this) && !definesEq((LarkyPyObject) obj)) {
+        return false;
+      }
+      thread = CurrentEvaluation.requireThread();
+    }
     if (this.getField(PyProtocols.__EQ__, thread) == null
           && ((LarkyPyObject) obj).getField(PyProtocols.__EQ__, thread) == null) {
       return false;
@@ -240,6 +249,12 @@ public class LarkyPyObject implements
     } catch (EvalException e) {
       throw StructBinOp.uncheckedEvalError(e, thread);
     }
+  }
+
+  // Whether an __eq__ would run, found without a thread: getField binds methods, which needs one.
+  private static boolean definesEq(LarkyPyObject value) {
+    return value.typeClass().lookup(PyProtocols.__EQ__) != null
+        || value.getInternalDictUnsafe().containsKey(PyProtocols.__EQ__);
   }
 
   @Override

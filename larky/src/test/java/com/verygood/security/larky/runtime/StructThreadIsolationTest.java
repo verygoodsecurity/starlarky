@@ -101,6 +101,25 @@ public class StructThreadIsolationTest {
   }
 
   @Test
+  public void objectsWithoutEqCompareByIdentityAfterTheEvaluation() throws Exception {
+    ParsedStarFile parsed = StarlarkInteropTest.evaluate(String.join("\n",
+        "P = type('P', (object,), {})",
+        "E = type('E', (object,), {'__eq__': lambda self, other: True})",
+        "p1 = P()",
+        "p2 = P()",
+        "e1 = E()",
+        "e2 = E()",
+        ""), null);
+    Object p1 = global(parsed, "p1");
+    // no __eq__ to run, so no evaluation is needed: a host collection can compare them
+    assertThat(p1.equals(global(parsed, "p2"))).isFalse();
+    assertThat(p1.equals(p1)).isTrue();
+    // an __eq__ still needs an evaluation, and fails closed without one
+    Object e1 = global(parsed, "e1");
+    assertThrows(IllegalStateException.class, () -> e1.equals(global(parsed, "e2")));
+  }
+
+  @Test
   public void throughTheHelperTheyRunOnAFreshThread() throws Exception {
     ParsedStarFile parsed = StarlarkInteropTest.evaluate(SCRIPT, null);
     StarlarkInterop host = parsed.interop();
