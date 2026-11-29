@@ -129,24 +129,31 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
-      - name: Download java target directory
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
-        with:
-          name: maven-target
-
-      - name: Download python target directory
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
-        with:
-          name: python-target
-
       - name: Infos
         id: infos
         run: |
           VERSION=${TAG##*-v}  # remove everything up to and including -v
           VERSION=${VERSION#v} # remove initial v if it's just v1.2.3
           echo "VERSION=$VERSION" >> $GITHUB_ENV
+          # build-and-test-python.sh builds no wheel for a pre-release such as 1.4.0-awg.5
+          if [[ "$VERSION" =~ -[[:alnum:]] ]]; then
+            echo "WHEEL=false" >> $GITHUB_ENV
+          else
+            echo "WHEEL=true" >> $GITHUB_ENV
+          fi
         env:
           TAG: ${{ github.ref_name }}
+
+      - name: Download java target directory
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: maven-target
+
+      - name: Download python target directory
+        if: ${{ env.WHEEL == 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
+        with:
+          name: python-target
 
       - name: Add version to distribution
         run: |
@@ -157,7 +164,9 @@ jobs:
           # Check if a release exists for this tag
           if gh release view ${{ github.ref_name }} &>/dev/null; then
             echo "Release exists, uploading artifact..."
-            gh release upload ${{ github.ref_name }} dist/pylarky-*.whl --clobber
+            if [ "$WHEEL" = true ]; then
+              gh release upload ${{ github.ref_name }} dist/pylarky-*.whl --clobber
+            fi
             gh release upload ${{ github.ref_name }} runlarky/target/larky-*-linux --clobber
           else
             echo "No release found for tag ${{ github.ref_name }}"
