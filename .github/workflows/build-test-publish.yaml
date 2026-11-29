@@ -100,7 +100,7 @@ jobs:
         run: |
           VERSION=${TAG##*-v}  # remove everything up to and including -v
           VERSION=${VERSION#v} # remove initial v if it's just v1.2.3
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
         env:
           TAG: ${{ github.ref_name }}
 
@@ -134,12 +134,12 @@ jobs:
         run: |
           VERSION=${TAG##*-v}  # remove everything up to and including -v
           VERSION=${VERSION#v} # remove initial v if it's just v1.2.3
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           # build-and-test-python.sh builds no wheel for a pre-release such as 1.4.0-awg.5
           if [[ "$VERSION" =~ -[[:alnum:]] ]]; then
-            echo "WHEEL=false" >> $GITHUB_ENV
+            echo "WHEEL=false" >> "$GITHUB_ENV"
           else
-            echo "WHEEL=true" >> $GITHUB_ENV
+            echo "WHEEL=true" >> "$GITHUB_ENV"
           fi
         env:
           TAG: ${{ github.ref_name }}
@@ -157,7 +157,7 @@ jobs:
 
       - name: Add version to distribution
         run: |
-          mv runlarky/target/larky-linux runlarky/target/larky-${VERSION}-linux
+          mv runlarky/target/larky-linux "runlarky/target/larky-${VERSION}-linux"
 
       - name: Upload to Release
         run: |
