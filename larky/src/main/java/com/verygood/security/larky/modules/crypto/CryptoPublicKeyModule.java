@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.KeyFactory;
 import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.security.SignatureException;
@@ -19,6 +20,7 @@ import java.security.interfaces.RSAPrivateCrtKey;
 import java.security.interfaces.RSAPublicKey;
 import java.security.spec.InvalidKeySpecException;
 import java.security.spec.RSAPublicKeySpec;
+import java.security.spec.RSAKeyGenParameterSpec;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -58,7 +60,6 @@ import org.bouncycastle.asn1.x509.Certificate;
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo;
 import org.bouncycastle.cert.X509CertificateHolder;
 import org.bouncycastle.crypto.AsymmetricBlockCipher;
-import org.bouncycastle.crypto.AsymmetricCipherKeyPair;
 import org.bouncycastle.crypto.BufferedBlockCipher;
 import org.bouncycastle.crypto.CipherParameters;
 import org.bouncycastle.crypto.params.AsymmetricKeyParameter;
@@ -107,42 +108,70 @@ public class CryptoPublicKeyModule implements StarlarkValue {
   }
 
 
+  /**
+   * pycryptodome's {@code RSA.generate}: FIPS 186-4 B.3.1/B.3.3 probable primes p and q, each
+   * above sqrt(2)·2^(size - 1), with gcd(e, p - 1) = gcd(e, q - 1) = 1 and |p - q| > 2^(bits/2 -
+   * 100); a modulus of exactly {@code bits} bits; d = e^-1 mod lcm(p - 1, q - 1) with d >=
+   * 2^(bits/2); p < q and u = p^-1 mod q.
+   *
+   * <p>The JDK's SunRsaSign key pair generator follows those rules for an even size of at least
+   * 2048 bits and 65537 <= e < 2^256, and Bouncy Castle's for any even size, so this uses the
+   * JDK's where it applies and Bouncy Castle's otherwise, then orders the factors as pycryptodome
+   * does. Neither follows them at an odd size, which is refused.
+   */
   @StarlarkMethod(name = "generate", parameters = {@Param(name = "bits"), @Param(name = "e")}, useStarlarkThread = true)
   public Dict<String, StarlarkInt> RSA_generate(StarlarkInt bits_, StarlarkInt e_, StarlarkThread thread) throws EvalException {
-    BigInteger e = Starlark.isNullOrNone(e_) ? BigInteger.valueOf(65537) : e_.toBigInteger();
-    int bits = bits_.toIntUnchecked();
-    if (bits != 1024 && bits != 2048 && bits != 3072 && bits != 4096) {
-      throw Starlark.errorf("Odd bit size: expected 1024, 2048, 3072, or 4096. Received %d", bits);
+    BigInteger e = Starlark.isNullOrNone(e_) ? RSAKeyGenParameterSpec.F4 : e_.toBigInteger();
+    int bits = bits_.toInt("bits");
+    if (bits < 1024) {
+      throw Starlark.errorf("ValueError: RSA modulus length must be >= 1024");
     }
-    SecureRandom secureRandom = CryptoServicesRegistrar.getSecureRandom();
-    RSAKeyPairGenerator rsaKeyPairGenerator = new RSAKeyPairGenerator();
-    RSAKeyGenerationParameters rsaKeyGenerationParameters = new RSAKeyGenerationParameters(e, secureRandom, bits, 100);
-    rsaKeyPairGenerator.init(rsaKeyGenerationParameters);
-    AsymmetricCipherKeyPair asymKeyPair = rsaKeyPairGenerator.generateKeyPair();
-    /*
-       n : integer
-            The modulus.
-      e : integer
-        The public exponent.
-      d : integer
-        The private exponent. Only required for private keys.
-      p : integer
-        The first factor of the modulus. Only required for private keys.
-      q : integer
-        The second factor of the modulus. Only required for private keys.
-      u : integer
-        The CRT coefficient (inverse of p modulo q). Only required for
-        private keys.
-     */
-    RSAKeyParameters pubKey = ((RSAKeyParameters) asymKeyPair.getPublic());
-    RSAPrivateCrtKeyParameters privateKey = ((RSAPrivateCrtKeyParameters) asymKeyPair.getPrivate());
+    if (!e.testBit(0) || e.compareTo(BigInteger.valueOf(3)) < 0) {
+      throw Starlark.errorf("ValueError: RSA public exponent must be a positive, odd integer larger than 2.");
+    }
+    if ((bits & 1) != 0) {
+      throw Starlark.errorf("ValueError: RSA modulus length must be an even number of bits in Larky; received %d", bits);
+    }
+    SecureRandom random = CryptoServicesRegistrar.getSecureRandom();
+    BigInteger p;
+    BigInteger q;
+    if (bits >= 2048 && e.compareTo(RSAKeyGenParameterSpec.F4) >= 0 && e.bitLength() < 256) {
+      try {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA", "SunRsaSign");
+        generator.initialize(new RSAKeyGenParameterSpec(bits, e), random);
+        RSAPrivateCrtKey key = (RSAPrivateCrtKey) generator.generateKeyPair().getPrivate();
+        p = key.getPrimeP();
+        q = key.getPrimeQ();
+      } catch (GeneralSecurityException ex) {
+        throw Starlark.errorf("RSA key generation failed: %s", ex.getMessage());
+      }
+    } else {
+      RSAKeyPairGenerator generator = new RSAKeyPairGenerator();
+      generator.init(new RSAKeyGenerationParameters(e, random, bits, 100));
+      RSAPrivateCrtKeyParameters key = (RSAPrivateCrtKeyParameters) generator.generateKeyPair().getPrivate();
+      p = key.getP();
+      q = key.getQ();
+    }
+    if (p.compareTo(q) > 0) {
+      BigInteger larger = p;
+      p = q;
+      q = larger;
+    }
+    BigInteger n = p.multiply(q);
+    BigInteger pMinusOne = p.subtract(BigInteger.ONE);
+    BigInteger qMinusOne = q.subtract(BigInteger.ONE);
+    BigInteger lcm = pMinusOne.divide(pMinusOne.gcd(qMinusOne)).multiply(qMinusOne);
+    BigInteger d = e.modInverse(lcm);
+    if (n.bitLength() != bits || d.compareTo(BigInteger.ONE.shiftLeft(bits / 2)) < 0) {
+      throw new IllegalStateException("generated RSA key does not have the requested size");
+    }
     return Dict.<String, StarlarkInt>builder()
-             .put("n", StarlarkInt.of(pubKey.getModulus()))
-             .put("e", StarlarkInt.of(pubKey.getExponent()))
-             .put("d", StarlarkInt.of(privateKey.getExponent()))
-             .put("p", StarlarkInt.of(privateKey.getP()))
-             .put("q", StarlarkInt.of(privateKey.getQ()))
-             .put("u", StarlarkInt.of((privateKey.getP().modInverse(privateKey.getQ()))))
+             .put("n", StarlarkInt.of(n))
+             .put("e", StarlarkInt.of(e))
+             .put("d", StarlarkInt.of(d))
+             .put("p", StarlarkInt.of(p))
+             .put("q", StarlarkInt.of(q))
+             .put("u", StarlarkInt.of(p.modInverse(q)))
              .build(thread.mutability());
   }
 

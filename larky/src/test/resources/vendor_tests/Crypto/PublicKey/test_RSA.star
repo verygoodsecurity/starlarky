@@ -35,7 +35,7 @@ load("@vendor//Crypto/Random", Random="Random")
 load("@vendor//Crypto/PublicKey/RSA", RSA="RSA")
 load("@vendor//Crypto/Math/Numbers", Integer="Integer")
 load("@vendor//Crypto/Util/number", bytes_to_long="bytes_to_long",
-     inverse="inverse")
+     inverse="inverse", GCD="GCD", size="size")
 
 # Test vectors from "RSA-OAEP and RSA-PSS test vectors (.zip file)"
 #   ftp://ftp.rsasecurity.com/pub/pkcs/pkcs-1/pkcs-1v2-1-vec.zip
@@ -234,6 +234,44 @@ def RSATest_test_generate_3args():
     _check_public_key(pub)
     _exercise_public_primitive(rsaObj)
     asserts.assert_that(65537).is_equal_to(rsaObj.e)
+
+
+def _check_generated_like_pycryptodome(key, bits, e):
+    # pycryptodome's RSA.generate (FIPS 186-4 B.3.1/B.3.3)
+    p, q = key.p, key.q
+    asserts.assert_that(p < q).is_true()
+    asserts.assert_that(size(key.n)).is_equal_to(bits)
+    asserts.assert_that(p * q).is_equal_to(key.n)
+    asserts.assert_that(key.e).is_equal_to(e)
+    asserts.assert_that((key.u * p) % q).is_equal_to(1)
+    lcm = (p - 1) * (q - 1) // GCD(p - 1, q - 1)
+    asserts.assert_that(key.d).is_equal_to(inverse(e, lcm))
+    asserts.assert_that(key.d >= pow(2, bits // 2)).is_true()
+    asserts.assert_that(GCD(p - 1, e)).is_equal_to(1)
+    asserts.assert_that(GCD(q - 1, e)).is_equal_to(1)
+    asserts.assert_that(abs(p - q) > pow(2, bits // 2 - 100)).is_true()
+    # each factor is above sqrt(2) * 2^(size - 1): its square is above 2^(2 * size - 1)
+    half = bits // 2
+    asserts.assert_that(size(p)).is_equal_to(half)
+    asserts.assert_that(size(q)).is_equal_to(half)
+    asserts.assert_that(p * p > pow(2, 2 * half - 1)).is_true()
+    asserts.assert_that(q * q > pow(2, 2 * half - 1)).is_true()
+
+
+def RSATest_test_generate_layout():
+    # 1024 and 1536 bits, and e=3, use Bouncy Castle's generator; 2048 bits the JDK's
+    for bits, e in [(1024, 65537), (1024, 3), (1536, 65537), (2048, 65537)]:
+        key = rsa.generate(bits, e=e)
+        _check_generated_like_pycryptodome(key, bits, e)
+        m = 0x1234567890abcdef
+        asserts.assert_that(key._decrypt(key._encrypt(m))).is_equal_to(m)
+
+
+def RSATest_test_generate_bad_arguments():
+    asserts.assert_fails(lambda: rsa.generate(512), ".*?ValueError: RSA modulus length must be >= 1024")
+    asserts.assert_fails(lambda: rsa.generate(1024, e=4), ".*?ValueError: RSA public exponent")
+    asserts.assert_fails(lambda: rsa.generate(1024, e=1), ".*?ValueError: RSA public exponent")
+    asserts.assert_fails(lambda: rsa.generate(2049), ".*?ValueError: RSA modulus length must be an even number of bits")
 
 
 def RSATest_test_construct_2tuple():
@@ -442,6 +480,8 @@ def _testsuite():
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_generate_3args))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_generate_2arg))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_generate_3args))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_generate_layout))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_generate_bad_arguments))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_construct_2tuple))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_construct_3tuple))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_construct_4tuple))
