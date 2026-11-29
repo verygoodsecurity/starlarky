@@ -345,7 +345,7 @@ public class IsolationStructureTest {
    * checked-in file (larky/src/main/config/known-immutable-types.txt). */
   @Test
   public void knownImmutableTypesMatchTheirReasons() throws Exception {
-    java.nio.file.Path larky = java.nio.file.Path.of(System.getProperty("user.dir"));
+    java.nio.file.Path larky = basedir();
     TreeSet<String> listed = new TreeSet<>();
     for (String line :
         java.nio.file.Files.readAllLines(larky.resolve("src/main/config/known-immutable-types.txt"))) {
@@ -704,8 +704,11 @@ public class IsolationStructureTest {
     return result;
   }
 
+  // The larky module directory. Maven sets basedir; run from the repository root (an IDE, say), the
+  // module is its larky subdirectory.
   private static Path basedir() {
-    return Paths.get(System.getProperty("basedir", System.getProperty("user.dir"))).toAbsolutePath();
+    Path dir = Paths.get(System.getProperty("basedir", System.getProperty("user.dir"))).toAbsolutePath();
+    return java.nio.file.Files.isDirectory(dir.resolve("src/main/config")) ? dir : dir.resolve("larky");
   }
 
   private static Path codeSource(String className) throws ClassNotFoundException, URISyntaxException {
