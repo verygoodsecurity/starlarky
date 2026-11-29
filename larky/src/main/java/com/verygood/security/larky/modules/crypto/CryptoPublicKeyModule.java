@@ -100,7 +100,6 @@ public class CryptoPublicKeyModule implements StarlarkValue {
 
   public static final CryptoPublicKeyModule INSTANCE = new CryptoPublicKeyModule();
   private static final FluentLogger logger = FluentLogger.forEnclosingClass();
-  private static final StarlarkFloat RSA_FACTOR_ERROR_PROBABILITY = StarlarkFloat.of(1e-30);
 
   @StarlarkMethod(name = "RSA", structField = true)
   public CryptoPublicKeyModule RSA() {
@@ -1070,8 +1069,8 @@ public class CryptoPublicKeyModule implements StarlarkValue {
     if (Thread.currentThread().isInterrupted()) {
       throw new InterruptedException();
     }
-    if (!CryptoMathModule.INSTANCE.isPrime(
-        StarlarkInt.of(factor), RSA_FACTOR_ERROR_PROBABILITY, Starlark.NONE)) {
+    // pycryptodome's construct() checks each factor with test_probable_prime
+    if (!Primality.isProbablePrime(factor, CryptoServicesRegistrar.getSecureRandom())) {
       throw Starlark.errorf("ValueError: RSA factor %s is composite", name);
     }
   }
