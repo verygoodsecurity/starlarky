@@ -47,7 +47,7 @@
         <!-- Versions of libraries wss4j/opensaml pull in; see the dependencies below. -->
         <jackson.version>2.23.0</jackson.version>
         <httpclient5.version>5.6.5</httpclient5.version>
-        <httpcore5.version>5.4.4</httpcore5.version>
+        <httpcore5.version>5.5</httpcore5.version>
         <google.crypto.tink>1.24.0</google.crypto.tink>
         <google.errorprone.version>2.52.0</google.errorprone.version>
         <google.flogger.version>0.9</google.flogger.version>
