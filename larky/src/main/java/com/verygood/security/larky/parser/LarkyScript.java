@@ -227,20 +227,21 @@ public class LarkyScript {
 
   /**
    * As {@link #executeStarlarkWithOutputAsString(StarFile, ModuleSet, Console)}, and gives {@code
-   * metadata} what happened in the evaluation, whether it succeeded or failed.
+   * metadata} what happened in the evaluation, whether it succeeded or failed. A null {@code
+   * metadata} receives nothing.
    */
   public String executeStarlarkWithOutputAsString(
       StarFile content,
       ModuleSet moduleSet,
       Console console,
-      java.util.function.Consumer<EvaluationMetadata> metadata)
+      @javax.annotation.Nullable java.util.function.Consumer<EvaluationMetadata> metadata)
       throws IOException, InterruptedException, EvalException {
     LarkyEvaluator evaluator = newEvaluator(moduleSet, console);
     Object output;
     try {
       output = evaluator.eval(content).output();
     } finally {
-      if (evaluator.lastMetadata() != null) {
+      if (metadata != null && evaluator.lastMetadata() != null) {
         metadata.accept(evaluator.lastMetadata());
       }
     }
