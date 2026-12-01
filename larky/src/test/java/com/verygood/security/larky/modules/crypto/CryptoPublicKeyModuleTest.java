@@ -3,6 +3,7 @@ package com.verygood.security.larky.modules.crypto;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -15,6 +16,7 @@ import java.security.Security;
 import java.security.interfaces.RSAPrivateCrtKey;
 import java.util.Set;
 
+import com.verygood.security.larky.modules.crypto.Util.CryptoUtils;
 import com.verygood.security.larky.modules.openssl.SSLUtils;
 import com.verygood.security.larky.modules.types.structs.SimpleStruct;
 import com.verygood.security.larky.modules.utils.NumOpsUtils;
@@ -326,5 +328,37 @@ public class CryptoPublicKeyModuleTest {
     BigInteger message = BigInteger.valueOf(42);
     BigInteger ciphertext = message.modPow(e, n);
     assertEquals(message, CryptoPublicKeyModule.privateOperation(n, e, d, null, null, ciphertext, null));
+  }
+
+  /** d·e = 1 left factor recovery halving k = 0 forever; it must fail at once instead. */
+  @Test(timeout = 10_000)
+  public void factorRecoveryRejectsAnExponentProductOfOnePromptly() throws Exception {
+    KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+    generator.initialize(1024);
+    BigInteger n = ((RSAPrivateCrtKey) generator.generateKeyPair().getPrivate()).getModulus();
+
+    EvalException recovery = assertThrows(EvalException.class,
+        () -> CryptoUtils.probabilisticPrimeFactorization(n, BigInteger.ONE, BigInteger.ONE));
+    Truth.assertThat(recovery).hasMessageThat().contains("Unable to compute factors p and q");
+    EvalException operation = assertThrows(EvalException.class,
+        () -> CryptoPublicKeyModule.privateOperation(n, BigInteger.ONE, BigInteger.ONE, null, null, BigInteger.TWO, null));
+    Truth.assertThat(operation).hasMessageThat().contains("Unable to compute factors p and q");
+  }
+
+  /** The legacy decrypt(rsaObj) took (n, d); it now needs e to blind, and says what to pass. */
+  @Test
+  public void legacyDecryptWithoutEExplainsWhatToPass() throws Exception {
+    KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+    generator.initialize(1024);
+    RSAPrivateCrtKey key = (RSAPrivateCrtKey) generator.generateKeyPair().getPrivate();
+    Dict<String, StarlarkInt> nd = Dict.<String, StarlarkInt>builder()
+        .put("n", StarlarkInt.of(key.getModulus()))
+        .put("d", StarlarkInt.of(key.getPrivateExponent()))
+        .buildImmutable();
+
+    EvalException e = assertThrows(EvalException.class,
+        () -> CryptoPublicKeyModule.INSTANCE.RSA_decrypt(nd, new byte[] {1}));
+    Truth.assertThat(e).hasMessageThat().contains("needs the public exponent e");
+    Truth.assertThat(e).hasMessageThat().contains("dict(n=..., e=..., d=...)");
   }
 }

@@ -275,6 +275,9 @@ def RSATest_test_generate_bad_arguments():
     # key generation cannot be interrupted, so its size stays capped at the largest it accepted before
     asserts.assert_fails(lambda: rsa.generate(4098), ".*?ValueError: RSA modulus length must be <= 4096")
     asserts.assert_fails(lambda: rsa.generate(32768), ".*?ValueError: RSA modulus length must be <= 4096")
+    # d * e = 1 must fail at once: factor recovery used to halve d * e - 1 = 0 forever
+    n = rsa.generate(1024).n
+    asserts.assert_fails(lambda: rsa.construct((n, 1, 1)), ".*?ValueError: Unable to compute factors p and q")
 
 
 def RSATest_test_construct_2tuple():

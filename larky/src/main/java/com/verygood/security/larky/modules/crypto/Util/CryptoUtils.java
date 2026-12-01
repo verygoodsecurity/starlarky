@@ -498,6 +498,10 @@ public final class CryptoUtils {
     BigInteger p, q;
     // Step 1: Let k = de – 1. If k is odd, then go to Step 4
     BigInteger k = d.multiply(e).subtract(BigIntegers.ONE);
+    if (k.signum() <= 0) {
+      // Step 2 would halve k = 0 forever, in one Java call no step limit or deadline interrupts
+      throw Starlark.errorf("ValueError: Unable to compute factors p and q from exponent d.");
+    }
     boolean isEven = !k.testBit(0);
     if (isEven) {
       // Step 2 (express k as (2^t)r, where r is the largest odd integer

@@ -1147,6 +1147,10 @@ public class CryptoPublicKeyModule implements StarlarkValue {
   byte[] RSA_decrypt(Dict<String, StarlarkInt> finalRsaObj, byte[] cipherText)
       throws InvalidCipherTextException, EvalException {
     // blinded, as privateOperation is: e is needed to recover p and q when they are absent
+    if (!finalRsaObj.containsKey("e")) {
+      throw Starlark.errorf("ValueError: RSA decrypt needs the public exponent e to blind the private"
+          + " operation: pass dict(n=..., e=..., d=...), as an RSA key holds them");
+    }
     BigInteger n = rsaComponent(finalRsaObj, "n");
     BigInteger e = rsaComponent(finalRsaObj, "e");
     BigInteger d = rsaComponent(finalRsaObj, "d");
