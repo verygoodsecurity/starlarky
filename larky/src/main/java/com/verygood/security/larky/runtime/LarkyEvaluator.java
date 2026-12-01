@@ -61,7 +61,8 @@ public final class LarkyEvaluator {
    * never copied back into a host's bindings.
    */
   public static boolean isRetiredSettingName(String name) {
-    return name.startsWith(RETIRED_SETTING_PREFIX) || name.equals(RETIRED_EXECUTION_STEPS);
+    return name != null
+        && (name.startsWith(RETIRED_SETTING_PREFIX) || name.equals(RETIRED_EXECUTION_STEPS));
   }
 
   /**
@@ -229,7 +230,8 @@ public final class LarkyEvaluator {
     } catch (InterruptedException e) {
       lastMetadata = metadata(EvaluationMetadata.Outcome.INTERRUPTED, start);
       throw e;
-    } catch (RuntimeException | Error e) {
+    } catch (IOException | RuntimeException | Error e) {
+      // a file Larky could not read, or a Java failure: Larky's failure, not the script's
       lastMetadata = metadata(EvaluationMetadata.Outcome.INTERNAL, start);
       throw e;
     } finally {
