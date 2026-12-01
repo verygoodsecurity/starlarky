@@ -542,7 +542,9 @@ public class LarkyScriptEngine implements Compilable, Invocable, ScriptEngine {
       throws ScriptException, NoSuchMethodException {
     checkGlobalScope(context);
     final Map<String, Object> bindings = bindings();
-    return LarkyCalls.call(LarkyCalls.method(thiz, name), args, console(LarkyCalls.writer(context)), bindings, invocationSettings());
+    return LarkyCalls.call(
+        thread -> LarkyCalls.method(thread, thiz, name), args, console(LarkyCalls.writer(context)), bindings,
+        invocationSettings());
   }
 
   @Override
@@ -556,7 +558,10 @@ public class LarkyScriptEngine implements Compilable, Invocable, ScriptEngine {
     if (thiz == null) {
       throw new IllegalArgumentException("thiz is null");
     }
-    return LarkyCalls.proxy(type, name -> LarkyCalls.hasMethod(thiz, name),
+    final StreamWriterConsole console = console(LarkyCalls.writer(context));
+    final EvaluationSettings settings = invocationSettings();
+    return LarkyCalls.proxy(type,
+        name -> LarkyCalls.hasMethod(thiz, name, console, settings),
         (name, args) -> invokeMethod(thiz, name, args));
   }
 
