@@ -40,6 +40,24 @@ public class ResourceContentStarFileTest {
   }
 
   @Test
+  public void suppliedStreamIsReadAsUtf8AndClosed() throws Exception {
+    byte[] source = "name = \"caf\u00e9 \u20ac\"\n".getBytes(StandardCharsets.UTF_8);
+    boolean[] closed = {false};
+    ByteArrayInputStream stream =
+        new ByteArrayInputStream(source) {
+          @Override
+          public void close() {
+            closed[0] = true;
+          }
+        };
+
+    ResourceContentStarFile file = ResourceContentStarFile.buildStarFile("script.star", stream);
+
+    assertArrayEquals(source, file.readContentBytes());
+    assertTrue("buildStarFile must close the stream it reads", closed[0]);
+  }
+
+  @Test
   public void bundledResourceReturnsIndependentContentBytes() throws Exception {
     String label = "@stdlib//math";
     ResourceContentStarFile file = ResourceContentStarFile.buildStarFile(label);
