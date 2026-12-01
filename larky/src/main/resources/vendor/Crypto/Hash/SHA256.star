@@ -155,4 +155,4 @@ def _pbkdf2_hmac_assist(inner, outer, first_digest, iterations):
 
 
 
-SHA256 = _JCrypto.Hash.stock_module("SHA256", new, _pbkdf2_hmac_assist)
+SHA256 = _JCrypto.Hash.hash_module("SHA256", new, _pbkdf2_hmac_assist)

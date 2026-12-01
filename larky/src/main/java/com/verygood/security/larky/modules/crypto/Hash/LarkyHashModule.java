@@ -26,47 +26,48 @@ import net.starlark.java.eval.StarlarkInt;
 import net.starlark.java.eval.StarlarkSemantics;
 
 /**
- * One of the stock Crypto.Hash modules (MD5, SHA1, SHA224, SHA256, SHA384, SHA512), as scripts
- * see it: {@code digest_size}, {@code block_size}, {@code new} and {@code _pbkdf2_hmac_assist},
- * with the algorithm's name as its {@code __name__} and {@code type()}. Java code that receives a
- * digestmod computes the hash itself when it is one of these, and calls any other digestmod as a
- * Starlark object.
+ * One of the Crypto.Hash modules whose hash Larky computes in Java (MD5, SHA1, SHA224, SHA256,
+ * SHA384, SHA512), as scripts see it: {@code digest_size}, {@code block_size}, {@code new} and
+ * {@code _pbkdf2_hmac_assist}, with the algorithm's name as its {@code __name__} and {@code
+ * type()}. Java code that receives a digestmod computes the hash itself when it is one of these,
+ * and calls any other digestmod as a Starlark object.
  */
 @StarlarkBuiltin(name = "hash_module", documented = false)
-public final class StockHashModule extends LarkyNativeObject {
+public final class LarkyHashModule extends LarkyNativeObject {
 
-  static final LarkyNativeClass<StockHashModule> CLASS =
-      LarkyNativeClass.named("hash_module", StockHashModule.class)
-          .property("digest_size", (self, thread) -> StarlarkInt.of(self.hash.digestSize()))
-          .property("block_size", (self, thread) -> StarlarkInt.of(self.hash.blockSize()))
+  static final LarkyNativeClass<LarkyHashModule> CLASS =
+      LarkyNativeClass.named("hash_module", LarkyHashModule.class)
+          .property("digest_size", (self, thread) -> StarlarkInt.of(self.algorithm.digestSize()))
+          .property("block_size", (self, thread) -> StarlarkInt.of(self.algorithm.blockSize()))
           .property("new", (self, thread) -> self.newFunction)
           .property("_pbkdf2_hmac_assist", (self, thread) -> self.pbkdf2HmacAssist)
           .build();
 
-  private final StockHash hash;
+  private final HashAlgorithm algorithm;
   // the module's new() and _pbkdf2_hmac_assist(), written in Starlark
   private final Object newFunction;
   private final Object pbkdf2HmacAssist;
 
-  public StockHashModule(StockHash hash, Object newFunction, Object pbkdf2HmacAssist, Mutability mutability) {
+  public LarkyHashModule(
+      HashAlgorithm algorithm, Object newFunction, Object pbkdf2HmacAssist, Mutability mutability) {
     super(CLASS, Starlark.NONE, mutability);
-    this.hash = hash;
+    this.algorithm = algorithm;
     this.newFunction = newFunction;
     this.pbkdf2HmacAssist = pbkdf2HmacAssist;
   }
 
   /** The algorithm of this module. */
-  public StockHash hash() {
-    return hash;
+  public HashAlgorithm algorithm() {
+    return algorithm;
   }
 
   @Override
   public String typeName() {
-    return hash.name();
+    return algorithm.name();
   }
 
   @Override
   public void repr(Printer printer, StarlarkSemantics semantics) {
-    printer.append("<class '").append(hash.name()).append("'>");
+    printer.append("<class '").append(algorithm.name()).append("'>");
   }
 }

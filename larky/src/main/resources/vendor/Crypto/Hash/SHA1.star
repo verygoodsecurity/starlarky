@@ -140,4 +140,4 @@ def _pbkdf2_hmac_assist(inner, outer, first_digest, iterations):
     fail("NOT IMPLEMENTED")
 
 
-SHA1 = _JCrypto.Hash.stock_module("SHA1", new, _pbkdf2_hmac_assist)
+SHA1 = _JCrypto.Hash.hash_module("SHA1", new, _pbkdf2_hmac_assist)

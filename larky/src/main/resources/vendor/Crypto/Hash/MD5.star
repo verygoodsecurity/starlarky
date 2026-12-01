@@ -151,4 +151,4 @@ def _pbkdf2_hmac_assist(inner, outer, first_digest, iterations):
     fail("ValueError: Error %s with PBKDF2-HMAC assis for MD5" % result)
 
 
-MD5 = _JCrypto.Hash.stock_module("MD5", new, _pbkdf2_hmac_assist)
+MD5 = _JCrypto.Hash.hash_module("MD5", new, _pbkdf2_hmac_assist)

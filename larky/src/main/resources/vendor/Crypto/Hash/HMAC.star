@@ -239,7 +239,7 @@ def new(key, msg=b"", digestmod=None):
             An :class:`HMAC` object
 
     """
-    # With a stock hash module (built by _JCrypto.Hash.stock_module), the same HMAC in Java.
+    # With one of Larky's hash modules (built by _JCrypto.Hash.hash_module), the same HMAC in Java.
     hmac = _JCrypto.Hash.hmac_new(_HMAC, key, msg, MD5 if digestmod == None else digestmod)
     if hmac != None:
         return hmac

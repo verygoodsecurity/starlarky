@@ -36,43 +36,43 @@ import org.bouncycastle.crypto.ExtendedDigest;
 import org.bouncycastle.util.Memoable;
 
 /**
- * Crypto.Hash.HMAC's HMAC object for a stock hash module, computed in Java: the same steps as
- * HMAC.star (RFC 2104, as pycryptodome 3.10.1 runs them), with the module's algorithm. Scripts
- * see the HMAC.star function as its {@code __class__} and its attributes and methods as
+ * Crypto.Hash.HMAC's HMAC object for one of Larky's hash modules, computed in Java: the same
+ * steps as HMAC.star (RFC 2104, as pycryptodome 3.10.1 runs them), with the module's algorithm.
+ * Scripts see the HMAC.star function as its {@code __class__} and its attributes and methods as
  * HMAC.star's: digest_size, update, copy, digest, hexdigest, verify, hexverify.
  */
 @StarlarkBuiltin(name = "HMAC", documented = false)
 public final class LarkyHmac extends LarkyNativeObject {
 
   static final LarkyNativeClass<LarkyHmac> CLASS = LarkyNativeClass.named("HMAC", LarkyHmac.class)
-      .property("digest_size", (self, thread) -> StarlarkInt.of(self.hash.digestSize()))
+      .property("digest_size", (self, thread) -> StarlarkInt.of(self.algorithm.digestSize()))
       .property("_digestmod", (self, thread) -> self.digestmod)
       .build();
 
-  private final StockHash hash;
+  private final HashAlgorithm algorithm;
   private final Object digestmod;
   // H(key ^ ipad || message so far) and H(key ^ opad), as HMAC.star's _inner and _outer
   private final ExtendedDigest inner;
   private final ExtendedDigest outer;
 
-  private LarkyHmac(Object cls, StockHash hash, Object digestmod, ExtendedDigest inner,
+  private LarkyHmac(Object cls, HashAlgorithm algorithm, Object digestmod, ExtendedDigest inner,
       ExtendedDigest outer, Mutability mutability) {
     super(CLASS, cls, mutability);
-    this.hash = hash;
+    this.algorithm = algorithm;
     this.digestmod = digestmod;
     this.inner = inner;
     this.outer = outer;
   }
 
   /** HMAC.star's __init__: the key padded (or hashed, if longer than a block) to the block size. */
-  public static LarkyHmac create(Object cls, StockHash hash, Object digestmod, byte[] key, byte[] msg,
+  public static LarkyHmac create(Object cls, HashAlgorithm algorithm, Object digestmod, byte[] key, byte[] msg,
       Mutability mutability) {
-    int block = hash.blockSize();
+    int block = algorithm.blockSize();
     byte[] key0 = new byte[block];
     if (key.length <= block) {
       System.arraycopy(key, 0, key0, 0, key.length);
     } else {
-      byte[] hashed = finish(hash.newDigest(), key);
+      byte[] hashed = finish(algorithm.newDigest(), key);
       System.arraycopy(hashed, 0, key0, 0, hashed.length);
     }
     byte[] ipad = new byte[block];
@@ -81,12 +81,12 @@ public final class LarkyHmac extends LarkyNativeObject {
       ipad[i] = (byte) (key0[i] ^ 0x36);
       opad[i] = (byte) (key0[i] ^ 0x5c);
     }
-    ExtendedDigest inner = hash.newDigest();
+    ExtendedDigest inner = algorithm.newDigest();
     inner.update(ipad, 0, block);
     inner.update(msg, 0, msg.length);
-    ExtendedDigest outer = hash.newDigest();
+    ExtendedDigest outer = algorithm.newDigest();
     outer.update(opad, 0, block);
-    return new LarkyHmac(cls, hash, digestmod, inner, outer, mutability);
+    return new LarkyHmac(cls, algorithm, digestmod, inner, outer, mutability);
   }
 
   private static byte[] finish(ExtendedDigest digest, byte[] data) {
@@ -101,7 +101,7 @@ public final class LarkyHmac extends LarkyNativeObject {
   }
 
   private byte[] tag() {
-    byte[] innerHash = new byte[hash.digestSize()];
+    byte[] innerHash = new byte[algorithm.digestSize()];
     copyOf(inner).doFinal(innerHash, 0);
     return finish(copyOf(outer), innerHash);
   }
@@ -117,7 +117,7 @@ public final class LarkyHmac extends LarkyNativeObject {
 
   @StarlarkMethod(name = "copy", doc = "Return a copy (\"clone\") of the HMAC object.", useStarlarkThread = true)
   public LarkyHmac copy(StarlarkThread thread) {
-    return new LarkyHmac(constructor(), hash, digestmod, copyOf(inner), copyOf(outer), thread.mutability());
+    return new LarkyHmac(constructor(), algorithm, digestmod, copyOf(inner), copyOf(outer), thread.mutability());
   }
 
   @StarlarkMethod(name = "digest", doc = "Return the binary MAC tag of the message authenticated so far.",

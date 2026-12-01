@@ -24,8 +24,8 @@ import org.bouncycastle.crypto.digests.SHA256Digest;
 import org.bouncycastle.crypto.digests.SHA384Digest;
 import org.bouncycastle.crypto.digests.SHA512Digest;
 
-/** The hash algorithm of one of the stock Crypto.Hash modules; see {@link StockHashModule}. */
-public enum StockHash {
+/** The algorithm of one of the Crypto.Hash modules Larky computes in Java; see {@link LarkyHashModule}. */
+public enum HashAlgorithm {
   MD5(16, 64),
   SHA1(20, 64),
   SHA224(28, 64),
@@ -36,7 +36,7 @@ public enum StockHash {
   private final int digestSize;
   private final int blockSize;
 
-  StockHash(int digestSize, int blockSize) {
+  HashAlgorithm(int digestSize, int blockSize) {
     this.digestSize = digestSize;
     this.blockSize = blockSize;
   }

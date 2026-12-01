@@ -1,4 +1,4 @@
-# HMAC with a stock hash module runs in Java; with any other digestmod, in HMAC.star. Both must
+# HMAC with one of Larky's hash modules runs in Java; with any other digestmod, in HMAC.star. Both must
 # give the same results.
 load("@stdlib//larky", larky="larky")
 load("@stdlib//unittest", unittest="unittest")
@@ -15,7 +15,7 @@ _MODULES = [MD5, SHA1, SHA224, SHA256, SHA384, SHA512]
 
 
 def _starlark_path(module):
-    # the same algorithm as a plain struct, not a stock module: HMAC.new computes it in Starlark
+    # the same algorithm as a plain struct, not a Larky hash module: HMAC.new computes it in Starlark
     return larky.struct(digest_size=module.digest_size, block_size=module.block_size, new=module.new)
 
 
@@ -52,14 +52,14 @@ def test_java_and_starlark_paths_agree():
                 asserts.assert_fails(lambda: star.verify(b"\x00" * star.digest_size), ".*MAC check failed")
 
 
-def test_stock_modules_match_their_hashes():
+def test_hash_modules_match_their_algorithms():
     for module in _MODULES:
         h = HMAC.new(b"key", b"", module)
         asserts.assert_that(h.digest_size).is_equal_to(module.digest_size)
         asserts.assert_that(len(h.digest())).is_equal_to(module.digest_size)
 
 
-def test_stock_modules_keep_their_attributes():
+def test_hash_modules_keep_their_attributes():
     # each module is a Java object now; scripts see the same module as before
     for module, name, digest_size, block_size in [
         (MD5, "MD5", 16, 64), (SHA1, "SHA1", 20, 64), (SHA224, "SHA224", 28, 64),
@@ -71,7 +71,6 @@ def test_stock_modules_keep_their_attributes():
         asserts.assert_that(module.block_size).is_equal_to(block_size)
         asserts.assert_that(module.new(b"abc").digest_size).is_equal_to(digest_size)
         asserts.assert_that(hasattr(module, "_pbkdf2_hmac_assist")).is_true()
-        asserts.assert_that(hasattr(module, "_larky_stock_hash")).is_false()
 
 
 def test_default_digestmod_is_md5():
@@ -107,14 +106,15 @@ def test_custom_digest_that_rejects_unknown_attributes():
             want = HMAC.new(b"key", msg, module)
             asserts.assert_that(got.hexdigest()).is_equal_to(want.hexdigest())
             asserts.assert_that(hasattr(got, "_inner")).is_true()
-        asserts.assert_that("_larky_stock_hash" in asked).is_false()
+        # HMAC never looked up an attribute the digest does not define
+        asserts.assert_that(asked).is_equal_to([])
 
 
 def _testsuite():
     _suite = unittest.TestSuite()
     _suite.addTest(unittest.FunctionTestCase(test_java_and_starlark_paths_agree))
-    _suite.addTest(unittest.FunctionTestCase(test_stock_modules_match_their_hashes))
-    _suite.addTest(unittest.FunctionTestCase(test_stock_modules_keep_their_attributes))
+    _suite.addTest(unittest.FunctionTestCase(test_hash_modules_match_their_algorithms))
+    _suite.addTest(unittest.FunctionTestCase(test_hash_modules_keep_their_attributes))
     _suite.addTest(unittest.FunctionTestCase(test_default_digestmod_is_md5))
     _suite.addTest(unittest.FunctionTestCase(test_rfc4231_sha256))
     _suite.addTest(unittest.FunctionTestCase(test_custom_digest_that_rejects_unknown_attributes))

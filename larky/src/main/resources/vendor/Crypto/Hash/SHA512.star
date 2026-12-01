@@ -173,4 +173,4 @@ def _pbkdf2_hmac_assist(inner, outer, first_digest, iterations):
     fail("ValueError: Error %s with PBKDF2-HMAC assis for SHA512" % result)
 
 
-SHA512 = _JCrypto.Hash.stock_module("SHA512", new, _pbkdf2_hmac_assist)
+SHA512 = _JCrypto.Hash.hash_module("SHA512", new, _pbkdf2_hmac_assist)
