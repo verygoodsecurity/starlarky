@@ -9,6 +9,7 @@ import com.google.common.collect.ImmutableMap;
 import com.verygood.security.larky.console.testing.TestingConsole;
 import com.verygood.security.larky.parser.InMemMapBackedStarFile;
 import com.verygood.security.larky.parser.LarkyScript;
+import com.verygood.security.larky.parser.StarFile;
 
 import net.starlark.java.eval.Module;
 import net.starlark.java.eval.Mutability;
@@ -17,6 +18,8 @@ import net.starlark.java.eval.StarlarkSemantics;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.syntax.FileOptions;
 import net.starlark.java.syntax.ParserInput;
+
+import java.io.IOException;
 
 import org.junit.After;
 import org.junit.Before;
@@ -56,5 +59,42 @@ public class LarkyEvaluatorTest {
                    "while attempting to load @stdlib//does/not/exist from module: vendor/herp.star");
    }
 
+  @Test
+  public void testReadFailureOfEntryFileReplacesPreviousOutcome() throws Exception {
+    LarkyEvaluator evaluator =
+        new LarkyEvaluator(
+            new LarkyScript(LarkyScript.StarlarkMode.STRICT), new TestingConsole());
+    evaluator.eval(InMemMapBackedStarFile.createStarFile("ok.star", "x = 1"));
+    assertThat(evaluator.lastMetadata().outcome()).isEqualTo(EvaluationMetadata.Outcome.OK);
+
+    IOException failure = new IOException("disk gone");
+    StarFile unreadable =
+        new StarFile() {
+          @Override
+          public StarFile resolve(String path) {
+            throw new UnsupportedOperationException();
+          }
+
+          @Override
+          public String path() {
+            return "bad.star";
+          }
+
+          @Override
+          public byte[] readContentBytes() throws IOException {
+            throw failure;
+          }
+
+          @Override
+          public String getIdentifier() {
+            return path();
+          }
+        };
+    IOException thrown = assertThrows(IOException.class, () -> evaluator.eval(unreadable));
+
+    assertThat(thrown).isSameInstanceAs(failure);
+    assertThat(evaluator.lastMetadata().outcome())
+        .isEqualTo(EvaluationMetadata.Outcome.INTERNAL);
+  }
 
 }
