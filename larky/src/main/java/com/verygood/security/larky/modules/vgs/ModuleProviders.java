@@ -3,6 +3,8 @@ package com.verygood.security.larky.modules.vgs;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import com.verygood.security.larky.modules.vgs.agentgateway.spi.AgentGatewaySession;
+import com.verygood.security.larky.modules.vgs.metrics.spi.LarkyMetrics;
+import com.verygood.security.larky.modules.vgs.nts.spi.NetworkTokenService;
 import com.verygood.security.larky.modules.vgs.vault.spi.LarkyVault;
 import java.util.Optional;
 import javax.annotation.Nullable;
@@ -20,6 +22,8 @@ import net.starlark.java.eval.StarlarkValue;
  *   <li>{@link LarkyVault}: what {@code load("@vgs//vault", "vault")} calls in this run.</li>
  *   <li>{@link AgentGatewaySession}: the {@code session} of {@code load("@vgs//agent_gateway", "session")} in this
  *   run.</li>
+ *   <li>{@link NetworkTokenService}: what {@code load("@vgs//nts", "nts")} asks for network tokens in this run.</li>
+ *   <li>{@link LarkyMetrics}: what {@code load("@vgs//metrics", "metrics")} tracks with in this run.</li>
  * </ul>
  *
  * <p>The run's {@code StarlarkThread} carries them, so they reach exactly that run: give them in the run's
@@ -30,7 +34,8 @@ public final class ModuleProviders implements StarlarkValue {
   public static final ModuleProviders NONE = new ModuleProviders(ImmutableMap.of());
 
   /** The provider types the {@code @vgs//} modules look up per run. */
-  public static final ImmutableSet<Class<?>> TYPES = ImmutableSet.of(LarkyVault.class, AgentGatewaySession.class);
+  public static final ImmutableSet<Class<?>> TYPES = ImmutableSet.of(LarkyVault.class, AgentGatewaySession.class,
+      NetworkTokenService.class, LarkyMetrics.class);
 
   private final ImmutableMap<Class<?>, Object> providers;
 

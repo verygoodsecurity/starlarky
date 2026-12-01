@@ -1,6 +1,7 @@
 package com.verygood.security.larky.modules;
 
 import com.google.common.collect.ImmutableList;
+import com.verygood.security.larky.modules.vgs.ModuleProviders;
 import com.verygood.security.larky.modules.vgs.nts.LarkyNetworkToken;
 import com.verygood.security.larky.modules.vgs.nts.MockNetworkTokenService;
 import com.verygood.security.larky.modules.vgs.nts.NoopNetworkTokenService;
@@ -116,9 +117,12 @@ public class NetworkTokenModule implements LarkyNetworkToken {
       throw Starlark.errorf("pan argument cannot be blank");
     }
     final Optional<NetworkTokenService.NetworkToken> networkTokenOptional;
+    // the network token service the host gave this run (ModuleProviders), else the one found with ServiceLoader
+    final NetworkTokenService service =
+        ModuleProviders.forRun(thread, NetworkTokenService.class).orElse(networkTokenService);
     try {
       networkTokenOptional =
-          networkTokenService.getNetworkToken(
+          service.getNetworkToken(
               NetworkTokenService.GetNetworkTokenRequest.builder()
                   .panAlias(pan)
                   .cvv(cvv)

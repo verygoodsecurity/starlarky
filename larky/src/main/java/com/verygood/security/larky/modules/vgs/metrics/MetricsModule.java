@@ -1,6 +1,7 @@
 package com.verygood.security.larky.modules.vgs.metrics;
 
 import com.google.common.collect.ImmutableList;
+import com.verygood.security.larky.modules.vgs.ModuleProviders;
 import com.verygood.security.larky.modules.vgs.metrics.impl.NoopMetrics;
 import com.verygood.security.larky.modules.vgs.metrics.spi.LarkyMetrics;
 import lombok.Getter;
@@ -12,6 +13,7 @@ import net.starlark.java.annot.StarlarkMethod;
 import net.starlark.java.eval.Dict;
 import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.NoneType;
+import net.starlark.java.eval.StarlarkThread;
 import org.apache.commons.lang3.StringUtils;
 
 import java.util.List;
@@ -51,6 +53,7 @@ public class MetricsModule implements LarkyMetrics {
   @StarlarkMethod(
     name = "track",
     doc = "Logs the amount, bin, currency, psp, result and type",
+    useStarlarkThread = true,
     parameters = {
       @Param(
         name = KEY_AMOUNT,
@@ -100,6 +103,23 @@ public class MetricsModule implements LarkyMetrics {
       ),
     }
   )
+  public void trackForRun(
+    Object amount,
+    Object bin,
+    Object currency,
+    Object psp,
+    Object result,
+    Object type,
+    Dict<String, String> attributes,
+    StarlarkThread thread
+  ) throws EvalException {
+    // the metrics the host gave this run (ModuleProviders), else the ones found with ServiceLoader
+    track(ModuleProviders.forRun(thread, LarkyMetrics.class).orElse(metrics),
+      amount, bin, currency, psp, result, type, attributes);
+  }
+
+  // The Java API (LarkyMetrics): the metrics this module found with ServiceLoader, as before.
+  @Override
   public void track(
     Object amount,
     Object bin,
@@ -109,7 +129,20 @@ public class MetricsModule implements LarkyMetrics {
     Object type,
     Dict<String, String> attributes
   ) throws EvalException {
-    metrics.track(
+    track(metrics, amount, bin, currency, psp, result, type, attributes);
+  }
+
+  private static void track(
+    LarkyMetrics target,
+    Object amount,
+    Object bin,
+    Object currency,
+    Object psp,
+    Object result,
+    Object type,
+    Dict<String, String> attributes
+  ) throws EvalException {
+    target.track(
       getNullIfNoneOrBlank(amount),
       getNullIfNoneOrBlank(bin),
       getNullIfNoneOrBlank(currency),
