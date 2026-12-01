@@ -1,6 +1,7 @@
 package com.verygood.security.larky.jsr223;
 
 import com.verygood.security.larky.console.StreamWriterConsole;
+import com.verygood.security.larky.runtime.EvaluationSettings;
 import com.verygood.security.larky.runtime.LarkyEvaluator;
 import com.verygood.security.larky.parser.ParsedStarFile;
 import java.io.BufferedReader;
@@ -558,9 +559,8 @@ public class LarkyScriptEngine implements Compilable, Invocable, ScriptEngine {
   public Object invokeMethodWithContext(ScriptContext callContext, Object thiz, String name, Object... args)
       throws ScriptException, NoSuchMethodException {
     var bindings = invocationBindings(callContext);
-    StarlarkCallable method = LarkyCalls.method(thiz, name);
-    startInvocation(callContext);
-    return LarkyCalls.call(method, args, console(LarkyCalls.writer(callContext)), bindings, callContext);
+    return LarkyCalls.call(thread -> LarkyCalls.method(thread, thiz, name), args,
+        console(LarkyCalls.writer(callContext)), bindings, callContext);
   }
 
   /**
@@ -583,7 +583,12 @@ public class LarkyScriptEngine implements Compilable, Invocable, ScriptEngine {
     if (thiz == null) {
       throw new IllegalArgumentException("thiz is null");
     }
-    return LarkyCalls.proxy(type, name -> LarkyCalls.hasMethod(thiz, name),
+    final ScriptContext callContext = context;
+    final StreamWriterConsole console = console(LarkyCalls.writer(callContext));
+    final EvaluationSettings settings =
+        callContext instanceof LarkyScriptContext larky ? larky.getSettings() : EvaluationSettings.NONE;
+    return LarkyCalls.proxy(type,
+        name -> LarkyCalls.hasMethod(thiz, name, console, settings),
         (name, args) -> invokeMethod(thiz, name, args));
   }
 
