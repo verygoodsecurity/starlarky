@@ -50,8 +50,12 @@ public class LarkyEvaluationScriptException extends ScriptException {
     } else {
       exception = new LarkyEvaluationScriptException(e);
     }
-    if (e instanceof StarlarkEvalWrapper.Exc.RuntimeEvalException failure) {
-      exception.metadata = failure.metadata();
+    // the evaluation's failure may arrive wrapped (in an UncheckedEvalException, say)
+    for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+      if (cause instanceof StarlarkEvalWrapper.Exc.RuntimeEvalException failure) {
+        exception.metadata = failure.metadata();
+        break;
+      }
     }
     return exception;
   }
