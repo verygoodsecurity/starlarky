@@ -73,7 +73,9 @@ def load(filename, *symbols, **aliases):
     vendor modules port Python's: @stdlib//json is json, @vendor//Crypto/...
     is pycryptodome). A Larky module exports a struct named after itself,
     which is the Python module; any other symbol is the module's attribute.
-    Other labels name a file, which is executed in this module's globals.
+    Other labels name a file, which runs in a copy of this module's globals,
+    as a Starlark file runs in its own module: its other names stay out of
+    this module and of later loads.
     """
     if filename.startswith('@'):
         path = filename[1:].split('//', 1)[-1]
@@ -89,8 +91,11 @@ def load(filename, *symbols, **aliases):
         with open(filename) as f:
             src_file_content = f.read()
         processed_file_content = preprocess_input_text(src_file_content)
-        exec(processed_file_content, globals(), globals())
-        namespace = globals()
+        shim = globals()
+        file_globals = dict(shim)
+        exec(processed_file_content, file_globals)
+        # only what the file defined (or loaded) can be loaded from it, not the shim's own names
+        namespace = {k: v for k, v in file_globals.items() if k not in shim or shim[k] is not v}
 
     caller = sys._getframe(1).f_globals
     for local, symbol in [(s, s) for s in symbols] + list(aliases.items()):
