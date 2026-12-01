@@ -60,6 +60,12 @@ public class HostSettingsTest {
   }
 
   @Test
+  public void aNullBindingNameIsNotARetiredSetting() {
+    assertThat(com.verygood.security.larky.runtime.LarkyEvaluator.isRetiredSettingName(null))
+        .isFalse();
+  }
+
+  @Test
   public void aBindingWithARetiredSettingNameIsRefused() {
     for (String name : RETIRED) {
       LarkyScriptEngine engine =

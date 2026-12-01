@@ -58,7 +58,7 @@ public final class LarkyEvaluator {
    * bindings and skips script variables with these names when copying globals back.
    */
   public static boolean isRetiredSettingName(String name) {
-    return name.startsWith(RETIRED_SETTING_PREFIX);
+    return name != null && name.startsWith(RETIRED_SETTING_PREFIX);
   }
 
   /**
