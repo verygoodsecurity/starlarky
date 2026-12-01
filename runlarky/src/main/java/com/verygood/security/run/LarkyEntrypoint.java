@@ -72,6 +72,9 @@ public class LarkyEntrypoint implements Callable<Integer> {
       description = "Do not count initializing Larky's own modules against --step-limit")
   private boolean noChargeLibraryInit;
 
+  @CommandLine.Spec
+  private CommandLine.Model.CommandSpec spec;
+
 
   public static void main(String[] args) {
     if(args.length == 0) {
@@ -89,6 +92,11 @@ public class LarkyEntrypoint implements Callable<Integer> {
 
   @SneakyThrows
   private void execute() {
+    if (stepLimit != null && stepLimit <= 0) {
+      throw new CommandLine.ParameterException(
+          spec.commandLine(), "--step-limit must be positive, not " + stepLimit);
+    }
+    java.io.PrintWriter err = spec.commandLine().getErr();
 
     Path tempdir =  Paths.get(System.getProperty("java.io.tmpdir"), "larky-runner");
     String timestamp = String.valueOf(System.currentTimeMillis());
@@ -110,9 +118,9 @@ public class LarkyEntrypoint implements Callable<Integer> {
     PrependMergedStarFile prependMergedStarFile = new PrependMergedStarFile(input, script);
 
     if(debug) {
-      System.err.println("==================================");
-      System.err.println(new String(prependMergedStarFile.readContentBytes()));
-      System.err.println("==================================");
+      err.println("==================================");
+      err.println(new String(prependMergedStarFile.readContentBytes()));
+      err.println("==================================");
     }
 
     Console console = new FileConsole(CapturingConsole.captureAllConsole(
@@ -139,13 +147,14 @@ public class LarkyEntrypoint implements Callable<Integer> {
           console,
           metadata -> {
             if (steps) {
-              System.err.println(describe(metadata));
+              err.println(describe(metadata));
+              err.flush();
             }
           }
         );
 
     if (debug) {
-      System.err.println(output);
+      err.println(output);
     }
 
     try(FileWriter writer = new FileWriter(Path.of(outputPath).toFile())) {
