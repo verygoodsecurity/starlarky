@@ -75,14 +75,33 @@ import net.starlark.java.eval.Tuple;
  *       Starlark methods, which check its mutability;
  *   <li>{@link #equals} and {@link #hashCode} are Starlark's {@code ==} and identity, not
  *       {@link Multimap#equals};
- *   <li>{@link #keys()} and {@link #asMap()} are copies, not views.
+ *   <li>{@link #keys()} and {@link #asMap()} are copies, not views;
+ *   <li>a key that is an istr shows as its string in every view, since an istr's hash and equality
+ *       are script code, which cannot run once the evaluation is over.
  * </ul>
  */
 public final class LarkyMultiDict extends LarkyNativeObject
     implements LarkyCollection, ListMultimap<Object, Object> {
 
   /** {@code (identity, key, value)}: the identity is the key, or {@code key.title()} if case-insensitive. */
-  private record Entry(Object identity, Object key, Object value) {}
+  private record Entry(Object identity, Object key, Object value, Object jkey, Object jid) {}
+
+  /**
+   * An entry for a checked key. {@code jkey} and {@code jid} are the key and identity as plain
+   * Java values (the string of an istr), which the Java views hash and compare, as an istr's hash
+   * and equality are script code that cannot run once the evaluation is over.
+   */
+  private Entry newEntry(StarlarkThread thread, Object identity, Object key, Object value)
+      throws EvalException {
+    if (!(key instanceof SimpleStruct istr)) {
+      // a string: its identity is already the plain value the Java views compare
+      return new Entry(identity, key, value, key, identity);
+    }
+    // a stored field: no script code runs
+    Object data = istr.getField("data", thread);
+    Object jkey = data instanceof String ? data : Starlark.str(data, thread.getSemantics());
+    return new Entry(identity, key, value, jkey, javaIdentity(jkey));
+  }
 
   /** The entries and version a multidict shares with its proxies. */
   private static final class Store {
@@ -791,7 +810,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
     Object identity = identity(thread, key);
     Object k = checkKey(thread, key);
     checkMutable();
-    store.entries.add(new Entry(identity, k, value));
+    store.entries.add(newEntry(thread, identity, k, value));
     store.version++;
   }
 
@@ -860,7 +879,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
   private Entry entry(StarlarkThread thread, Object key, Object value)
       throws EvalException, InterruptedException {
     Object identity = identity(thread, key);
-    return new Entry(identity, checkKey(thread, key), value);
+    return newEntry(thread, identity, checkKey(thread, key), value);
   }
 
   private Entry pair(StarlarkThread thread, String name, Object item)
@@ -925,14 +944,14 @@ public final class LarkyMultiDict extends LarkyNativeObject
     int found = -1;
     for (int i = 0; i < entries.size(); i++) {
       if (same(entries.get(i).identity(), identity)) {
-        entries.set(i, new Entry(identity, k, value));
+        entries.set(i, newEntry(thread, identity, k, value));
         store.version++;
         found = i;
         break;
       }
     }
     if (found < 0) {
-      entries.add(new Entry(identity, k, value));
+      entries.add(newEntry(thread, identity, k, value));
       store.version++;
       return;
     }
@@ -1023,11 +1042,15 @@ public final class LarkyMultiDict extends LarkyNativeObject
   /** The identity a Java caller's key matches by: {@code key.title()} for a string key if case-insensitive. */
   @Nullable
   private Object javaIdentity(@Nullable Object key) {
+    if (key instanceof SimpleStruct istr && istr.getFieldNames().contains("__is_istr__")) {
+      // an istr a Java host passes in: its string, read without calling script code
+      key = istr.getField("data", null);
+    }
     return caseInsensitive && key instanceof String s ? StarlarkStrings.title(s, store.semantics) : key;
   }
 
   private boolean matches(Entry entry, @Nullable Object identity) {
-    return Objects.equals(entry.identity(), identity);
+    return Objects.equals(entry.jid(), identity);
   }
 
   /** The number of lines. */
@@ -1110,7 +1133,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
       public Iterator<Object> iterator() {
         Map<Object, Object> first = new LinkedHashMap<>();
         for (Entry e : store.entries) {
-          first.putIfAbsent(e.identity(), e.key());
+          first.putIfAbsent(e.jid(), e.jkey());
         }
         return Collections.unmodifiableCollection(first.values()).iterator();
       }
@@ -1119,7 +1142,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
       public int size() {
         Set<Object> identities = new LinkedHashSet<>();
         for (Entry e : store.entries) {
-          identities.add(e.identity());
+          identities.add(e.jid());
         }
         return identities.size();
       }
@@ -1136,7 +1159,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
   public Multiset<Object> keys() {
     ImmutableMultiset.Builder<Object> keys = ImmutableMultiset.builder();
     for (Entry e : store.entries) {
-      keys.add(e.key());
+      keys.add(e.jkey());
     }
     return keys.build();
   }
@@ -1164,7 +1187,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
       @Override
       public Map.Entry<Object, Object> get(int index) {
         Entry e = store.entries.get(index);
-        return Maps.immutableEntry(e.key(), e.value());
+        return Maps.immutableEntry(e.jkey(), e.value());
       }
 
       @Override
@@ -1180,8 +1203,8 @@ public final class LarkyMultiDict extends LarkyNativeObject
     Map<Object, Object> spelling = new LinkedHashMap<>();
     Map<Object, List<Object>> values = new LinkedHashMap<>();
     for (Entry e : store.entries) {
-      spelling.putIfAbsent(e.identity(), e.key());
-      values.computeIfAbsent(e.identity(), unused -> new ArrayList<>()).add(e.value());
+      spelling.putIfAbsent(e.jid(), e.jkey());
+      values.computeIfAbsent(e.jid(), unused -> new ArrayList<>()).add(e.value());
     }
     Map<Object, Collection<Object>> map = new LinkedHashMap<>();
     for (Map.Entry<Object, List<Object>> e : values.entrySet()) {
