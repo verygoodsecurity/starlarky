@@ -195,6 +195,29 @@ public class StarlarkInteropTest {
   }
 
   @Test
+  public void aSpentBudgetStopsTheNextFileAtItsFirstStep() throws Exception {
+    // the files before this one used more than the limit: its thread gets a limit of 0, which
+    // stops the first step (a limit of 0 is not "no limit")
+    EvaluationSettings settings = EvaluationSettings.builder().stepLimit(10).build();
+    try (net.starlark.java.eval.Mutability mu = net.starlark.java.eval.Mutability.create("t")) {
+      StarlarkThread thread =
+          StarlarkThread.createTransient(mu, LarkySemantics.LARKY_SEMANTICS);
+      settings.applyTo(thread, false, 25);
+      assertThat(thread.getMaxExecutionSteps()).isEqualTo(0L);
+      EvalException e =
+          assertThrows(
+              EvalException.class,
+              () ->
+                  Starlark.execFile(
+                      net.starlark.java.syntax.ParserInput.fromString("x = 1\n", "f.star"),
+                      net.starlark.java.syntax.FileOptions.DEFAULT,
+                      net.starlark.java.eval.Module.create(),
+                      thread));
+      assertThat(e).hasMessageThat().isEqualTo("Starlark computation cancelled: too many steps");
+    }
+  }
+
+  @Test
   public void callsDrawOnOneBudget() throws Exception {
     // a getter that takes ~3,000 steps, under a budget of 10,000 for all calls
     String script = "def work():\n    for i in range(1000):\n        pass\n    return 1\n";
@@ -285,6 +308,23 @@ public class StarlarkInteropTest {
                 new ModuleSupplier().create(),
                 new TestingConsole());
     assertThat(out).isEqualTo("[R!]");
+  }
+
+  @Test
+  public void aFailingRunWithoutAMetadataConsumerReportsTheScriptError() {
+    Exception e =
+        assertThrows(
+            Exception.class,
+            () ->
+                new LarkyScript(LarkyScript.StarlarkMode.STRICT)
+                    .executeStarlarkWithOutputAsString(
+                        InMemMapBackedStarFile.createStarFile("main.star", "fail('boom')\n"),
+                        new ModuleSupplier().create(),
+                        new TestingConsole(),
+                        null));
+    // the script's error, not a NullPointerException from the missing consumer
+    assertThat(e).isNotInstanceOf(NullPointerException.class);
+    assertThat(e).hasMessageThat().contains("boom");
   }
 
   @Test
