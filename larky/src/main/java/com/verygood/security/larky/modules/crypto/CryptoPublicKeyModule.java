@@ -1010,40 +1010,44 @@ public class CryptoPublicKeyModule implements StarlarkValue {
   }
 
   /**
-   * The RSA private operation, input^d mod n, with blinding. With p and q it uses the CRT, which
-   * RSABlindedEngine verifies with e; without them, the result is verified here. {@code prepared}
-   * holds the CRT parameters of a key that passed the consistency checks (so p * q == n) and
-   * that cannot change, which are otherwise computed from d, p and q here.
+   * The RSA private operation, input^d mod n, blinded and checked with e by RSABlindedEngine on CRT
+   * parameters (see {@link #privateParameters}). {@code prepared} holds the CRT parameters of a key
+   * that passed the consistency checks (so p * q == n) and that cannot change, which are otherwise
+   * computed here.
    */
   static BigInteger privateOperation(BigInteger n, BigInteger e, BigInteger d, @Nullable BigInteger p,
       @Nullable BigInteger q, BigInteger input, @Nullable RSAPrivateCrtKeyParameters prepared)
       throws EvalException {
     checkCiphertext(input, n, e, d);
-    boolean hasFactors = p != null && q != null;
     try {
-      RSAKeyParameters parameters;
-      if (hasFactors && prepared != null) {
-        parameters = prepared;
-      } else if (hasFactors) {
-        checkRsaFactors(n, p, q);
-        parameters = crtParameters(n, e, d, p, q, null);
-      } else {
-        parameters = new RSAKeyParameters(true, n, d);
-      }
-      byte[] clear = decryptRsaBlock(parameters, BigIntegers.asUnsignedByteArray(input));
-      BigInteger result = new BigInteger(1, clear);
-      // RSABlindedEngine verifies the CRT result using the public exponent.
-      // Check the result here when decoding a key that has no CRT factors.
-      if (!hasFactors && !result.modPow(e, n).equals(input)) {
-        throw Starlark.errorf("ValueError: Fault detected in RSA decryption");
-      }
-      return result;
+      RSAPrivateCrtKeyParameters parameters = privateParameters(n, e, d, p, q, prepared);
+      return new BigInteger(1, decryptRsaBlock(parameters, BigIntegers.asUnsignedByteArray(input)));
     } catch (IllegalStateException e1) {
       throw Starlark.errorf("ValueError: Fault detected in RSA decryption");
     } catch (ArithmeticException | IllegalArgumentException | DataLengthException
         | InvalidCipherTextException e1) {
       throw Starlark.errorf("ValueError: Invalid RSA key or ciphertext");
     }
+  }
+
+  /**
+   * The parameters of a private operation. Bouncy Castle's RSABlindedEngine blinds the operation,
+   * and checks its result with e, only for CRT parameters; with plain (n, d) it computes input^d mod
+   * n unblinded. So a key given without p and q gets them recovered from n, e and d, as construct()
+   * recovers them, and as pycryptodome's construct() does for an (n, e, d) key.
+   */
+  static RSAPrivateCrtKeyParameters privateParameters(BigInteger n, BigInteger e, BigInteger d,
+      @Nullable BigInteger p, @Nullable BigInteger q, @Nullable RSAPrivateCrtKeyParameters prepared)
+      throws EvalException {
+    if (p != null && q != null) {
+      if (prepared != null) {
+        return prepared;
+      }
+      checkRsaFactors(n, p, q);
+      return crtParameters(n, e, d, p, q, null);
+    }
+    Map.Entry<BigInteger, BigInteger> pq = CryptoUtils.probabilisticPrimeFactorization(n, e, d);
+    return crtParameters(n, e, d, pq.getKey(), pq.getValue(), null);
   }
 
   /**
@@ -1119,19 +1123,27 @@ public class CryptoPublicKeyModule implements StarlarkValue {
       bytes = RSA_decrypt(finalRsaObj, cipherText);
     } catch (DataLengthException | InvalidCipherTextException e) {
       throw new EvalException("ValueError: " + e.getMessage(), e);
+    } catch (IllegalStateException e) {
+      throw Starlark.errorf("ValueError: Fault detected in RSA decryption");
+    } catch (ArithmeticException | IllegalArgumentException e) {
+      throw Starlark.errorf("ValueError: Invalid RSA key or ciphertext");
     }
     return StarlarkBytes.of(thread.mutability(), bytes);
 //    return StarlarkBytes.builder(thread).setSequence(bytes).build();
   }
 
   @VisibleForTesting
-  byte[] RSA_decrypt(Dict<String, StarlarkInt> finalRsaObj, byte[] cipherText) throws InvalidCipherTextException {
-    RSAKeyParameters privParams = new RSAKeyParameters(
-      true,
-      finalRsaObj.get("n").toBigInteger(),
-      finalRsaObj.get("d").toBigInteger());
-
-    return decryptRsaBlock(privParams, cipherText);
+  byte[] RSA_decrypt(Dict<String, StarlarkInt> finalRsaObj, byte[] cipherText)
+      throws InvalidCipherTextException, EvalException {
+    // blinded, as privateOperation is: e is needed to recover p and q when they are absent
+    BigInteger n = rsaComponent(finalRsaObj, "n");
+    BigInteger e = rsaComponent(finalRsaObj, "e");
+    BigInteger d = rsaComponent(finalRsaObj, "d");
+    IntLimits.checkModPow(e, n);
+    IntLimits.checkModPow(d, n);
+    BigInteger p = finalRsaObj.containsKey("p") ? rsaComponent(finalRsaObj, "p") : null;
+    BigInteger q = finalRsaObj.containsKey("q") ? rsaComponent(finalRsaObj, "q") : null;
+    return decryptRsaBlock(privateParameters(n, e, d, p, q, null), cipherText);
   }
 
   private static byte[] decryptRsaBlock(RSAKeyParameters key, byte[] ciphertext)

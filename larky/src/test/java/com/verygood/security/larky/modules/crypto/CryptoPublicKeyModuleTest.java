@@ -13,6 +13,7 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.Security;
 import java.security.interfaces.RSAPrivateCrtKey;
+import java.util.Set;
 
 import com.verygood.security.larky.modules.openssl.SSLUtils;
 import com.verygood.security.larky.modules.types.structs.SimpleStruct;
@@ -37,6 +38,7 @@ import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1Primitive;
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.crypto.InvalidCipherTextException;
+import org.bouncycastle.crypto.params.RSAPrivateCrtKeyParameters;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.util.encoders.Hex;
 import org.junit.After;
@@ -302,5 +304,26 @@ public class CryptoPublicKeyModuleTest {
     //TODO: skip
     //keyPair = sslUtils.decodePrivKey(fixture[1][1], fixture[1][0]);
     //assertNotNull(keyPair);
+  }
+
+  /**
+   * Bouncy Castle's RSABlindedEngine blinds only CRT parameters, so a private operation on a key
+   * given as (n, e, d) must run on CRT parameters with p and q recovered from it.
+   */
+  @Test
+  public void aKeyWithoutFactorsRunsOnBlindedCrtParameters() throws Exception {
+    KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+    generator.initialize(1024);
+    RSAPrivateCrtKey key = (RSAPrivateCrtKey) generator.generateKeyPair().getPrivate();
+    BigInteger n = key.getModulus();
+    BigInteger e = key.getPublicExponent();
+    BigInteger d = key.getPrivateExponent();
+
+    RSAPrivateCrtKeyParameters parameters = CryptoPublicKeyModule.privateParameters(n, e, d, null, null, null);
+    assertEquals(Set.of(key.getPrimeP(), key.getPrimeQ()), Set.of(parameters.getP(), parameters.getQ()));
+
+    BigInteger message = BigInteger.valueOf(42);
+    BigInteger ciphertext = message.modPow(e, n);
+    assertEquals(message, CryptoPublicKeyModule.privateOperation(n, e, d, null, null, ciphertext, null));
   }
 }
