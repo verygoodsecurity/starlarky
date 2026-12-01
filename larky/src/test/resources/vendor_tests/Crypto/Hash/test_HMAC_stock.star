@@ -70,12 +70,38 @@ def test_rfc4231_sha256():
     asserts.assert_that(h.hexdigest()).is_equal_to("5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843")
 
 
+def _strict_digest(module, asked):
+    # a custom digest module that raises on any name it does not define
+    def _no_attr(name):
+        asked.append(name)
+        fail("no attribute " + name)
+    return larky.mutablestruct(
+        digest_size=module.digest_size,
+        block_size=module.block_size,
+        new=module.new,
+        __getattr__=_no_attr,
+    )
+
+
+def test_custom_digest_that_rejects_unknown_attributes():
+    for module in [SHA256, SHA1]:
+        asked = []
+        custom = _strict_digest(module, asked)
+        for msg in [b"", b"abc", None]:
+            got = HMAC.new(b"key", msg, custom)
+            want = HMAC.new(b"key", msg, module)
+            asserts.assert_that(got.hexdigest()).is_equal_to(want.hexdigest())
+            asserts.assert_that(hasattr(got, "_inner")).is_true()
+        asserts.assert_that("_larky_stock_hash" in asked).is_false()
+
+
 def _testsuite():
     _suite = unittest.TestSuite()
     _suite.addTest(unittest.FunctionTestCase(test_java_and_starlark_paths_agree))
     _suite.addTest(unittest.FunctionTestCase(test_stock_modules_match_their_tokens))
     _suite.addTest(unittest.FunctionTestCase(test_default_digestmod_is_md5))
     _suite.addTest(unittest.FunctionTestCase(test_rfc4231_sha256))
+    _suite.addTest(unittest.FunctionTestCase(test_custom_digest_that_rejects_unknown_attributes))
     return _suite
 
 

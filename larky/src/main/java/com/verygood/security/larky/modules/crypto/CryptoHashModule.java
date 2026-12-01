@@ -17,6 +17,7 @@ import net.starlark.java.eval.Starlark;
 import net.starlark.java.eval.StarlarkInt;
 import net.starlark.java.eval.StarlarkValue;
 import net.starlark.java.eval.EvalException;
+import com.verygood.security.larky.modules.types.structs.SimpleStruct;
 
 import net.starlark.java.annot.Param;
 import net.starlark.java.annot.ParamType;
@@ -57,7 +58,8 @@ public class CryptoHashModule implements StarlarkValue {
       useStarlarkThread = true)
   public Object hmacNew(Object cls, Object key, Object msg, Object digestmod, StarlarkThread thread)
       throws EvalException, InterruptedException {
-    Object token = Starlark.getattr(thread.mutability(), thread.getSemantics(), digestmod, "_larky_stock_hash", Starlark.NONE);
+    // read the declared field only: a custom digest's __getattr__ must not run for this probe
+    Object token = digestmod instanceof SimpleStruct struct ? struct.rawField("_larky_stock_hash") : null;
     if (!(token instanceof StockHash hash) || !(key instanceof StarlarkBytes keyBytes)) {
       return Starlark.NONE;
     }
