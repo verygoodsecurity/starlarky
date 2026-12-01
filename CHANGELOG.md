@@ -1,5 +1,31 @@
 # Changelog
 
+## [1.3.1](https://github.com/verygoodsecurity/starlarky/compare/v1.3.0...v1.3.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** Update com.google dependencies to v2.53.0 RL-586 ([#912](https://github.com/verygoodsecurity/starlarky/issues/912)) ([0028369](https://github.com/verygoodsecurity/starlarky/commit/00283696c16f9115daeab9a08a7bdbf74fc9a01b))
+* **deps:** Update crypto dependencies to v1.87 RL-586 ([#913](https://github.com/verygoodsecurity/starlarky/issues/913)) ([eabbcb5](https://github.com/verygoodsecurity/starlarky/commit/eabbcb52a73b213f9ed8f548af5ff3064827998b))
+* **deps:** Update Java runtime minor and patch updates RL-586 ([#914](https://github.com/verygoodsecurity/starlarky/issues/914)) ([dcd06b6](https://github.com/verygoodsecurity/starlarky/commit/dcd06b6a427cd00f1bdf4c654d6a935712f00785))
+* make the Python shim's load() bind symbols as Starlark does ([#907](https://github.com/verygoodsecurity/starlarky/issues/907)) ([35e66af](https://github.com/verygoodsecurity/starlarky/commit/35e66af330019973ee58dad9eab02a38e621c908))
+
+
+### Miscellaneous Chores
+
+* **deps:** Update dependency org.graalvm.buildtools:native-maven-plugin to v1.1.19 RL-586 ([#911](https://github.com/verygoodsecurity/starlarky/issues/911)) ([3daee3a](https://github.com/verygoodsecurity/starlarky/commit/3daee3a1b9056975d43263da3e2e8504a9da5e5a))
+
+
+### Tests
+
+* **libstarlark:** make PrinterTest's stack overflow independent of JIT state ([#810](https://github.com/verygoodsecurity/starlarky/issues/810)) ([9c182be](https://github.com/verygoodsecurity/starlarky/commit/9c182be66f56af39ccf039f9928dd605d0a45547))
+
+
+### Continuous Integration
+
+* build no pylarky wheel for pre-release tags ([#909](https://github.com/verygoodsecurity/starlarky/issues/909)) ([96a4358](https://github.com/verygoodsecurity/starlarky/commit/96a435838ff64ab8baf0fb14aa1a37d281da4fc8))
+* seed native build caches from master and only restore them on pull requests ([#916](https://github.com/verygoodsecurity/starlarky/issues/916)) ([c7a8fda](https://github.com/verygoodsecurity/starlarky/commit/c7a8fda61f2375a492a5dbff9d658418f28b4992))
+
 ## [1.3.0](https://github.com/verygoodsecurity/starlarky/compare/v1.2.0...v1.3.0) (2026-11-19)
 
 
