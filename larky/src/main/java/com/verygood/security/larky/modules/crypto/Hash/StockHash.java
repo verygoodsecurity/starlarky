@@ -16,10 +16,6 @@
 
 package com.verygood.security.larky.modules.crypto.Hash;
 
-import net.starlark.java.annot.StarlarkBuiltin;
-import net.starlark.java.eval.Printer;
-import net.starlark.java.eval.StarlarkSemantics;
-import net.starlark.java.eval.StarlarkValue;
 import org.bouncycastle.crypto.ExtendedDigest;
 import org.bouncycastle.crypto.digests.MD5Digest;
 import org.bouncycastle.crypto.digests.SHA1Digest;
@@ -28,15 +24,8 @@ import org.bouncycastle.crypto.digests.SHA256Digest;
 import org.bouncycastle.crypto.digests.SHA384Digest;
 import org.bouncycastle.crypto.digests.SHA512Digest;
 
-/**
- * The hash algorithm of one of the stock Crypto.Hash modules (MD5, SHA1, SHA224, SHA256, SHA384,
- * SHA512), which each module carries as {@code _larky_stock_hash}. Java code that receives a
- * module as a digestmod computes the hash itself only when it carries one of these; any other
- * digestmod is called as a Starlark object. A token stands for its algorithm: whatever carries
- * it, Java computes that algorithm.
- */
-@StarlarkBuiltin(name = "stock_hash", documented = false)
-public enum StockHash implements StarlarkValue {
+/** The hash algorithm of one of the stock Crypto.Hash modules; see {@link StockHashModule}. */
+public enum StockHash {
   MD5(16, 64),
   SHA1(20, 64),
   SHA224(28, 64),
@@ -69,15 +58,5 @@ public enum StockHash implements StarlarkValue {
       case SHA384 -> new SHA384Digest();
       case SHA512 -> new SHA512Digest();
     };
-  }
-
-  @Override
-  public boolean isImmutable() {
-    return true;
-  }
-
-  @Override
-  public void repr(Printer printer, StarlarkSemantics semantics) {
-    printer.append("<stock hash ").append(name()).append(">");
   }
 }

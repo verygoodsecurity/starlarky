@@ -97,11 +97,6 @@ public class SimpleStruct implements LarkyCallable, LarkyCollection, HasBinary, 
     return ImmutableList.copyOf(fields.keySet());
   }
 
-  /** Reads a stored field without invoking script properties or attribute hooks. */
-  public final Object rawField(String name) {
-    return fields.get(name);
-  }
-
   /** {@code x.name}, read by the interpreter with its thread. */
   @Override
   public Object getValue(StarlarkThread thread, String name) {

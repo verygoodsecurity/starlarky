@@ -173,11 +173,4 @@ def _pbkdf2_hmac_assist(inner, outer, first_digest, iterations):
     fail("ValueError: Error %s with PBKDF2-HMAC assis for SHA512" % result)
 
 
-SHA512 = larky.struct(
-    _larky_stock_hash=_JCrypto.Hash.stock_hash("SHA512"),
-    digest_size=digest_size,
-    block_size=block_size,
-    new=new,
-    _pbkdf2_hmac_assist=_pbkdf2_hmac_assist,
-    __name__ = 'SHA512',
-)
+SHA512 = _JCrypto.Hash.stock_module("SHA512", new, _pbkdf2_hmac_assist)

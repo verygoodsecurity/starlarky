@@ -3,6 +3,7 @@ package com.verygood.security.larky.modules.crypto;
 import net.starlark.java.eval.StarlarkThread;
 
 import com.verygood.security.larky.modules.crypto.Hash.StockHash;
+import com.verygood.security.larky.modules.crypto.Hash.StockHashModule;
 
 import com.verygood.security.larky.modules.crypto.Hash.LarkyHmac;
 
@@ -17,7 +18,6 @@ import net.starlark.java.eval.Starlark;
 import net.starlark.java.eval.StarlarkInt;
 import net.starlark.java.eval.StarlarkValue;
 import net.starlark.java.eval.EvalException;
-import com.verygood.security.larky.modules.types.structs.SimpleStruct;
 
 import net.starlark.java.annot.Param;
 import net.starlark.java.annot.ParamType;
@@ -40,27 +40,30 @@ public class CryptoHashModule implements StarlarkValue {
 
   public static final CryptoHashModule INSTANCE = new CryptoHashModule();
 
-  @StarlarkMethod(name = "stock_hash", documented = false, parameters = {@Param(name = "name")})
-  public StockHash stockHash(String name) throws EvalException {
+  @StarlarkMethod(name = "stock_module", documented = false,
+      parameters = {@Param(name = "name"), @Param(name = "new"), @Param(name = "_pbkdf2_hmac_assist")},
+      useStarlarkThread = true)
+  public StockHashModule stockModule(String name, Object newFunction, Object pbkdf2HmacAssist,
+      StarlarkThread thread) throws EvalException {
+    StockHash hash;
     try {
-      return StockHash.valueOf(name);
+      hash = StockHash.valueOf(name);
     } catch (IllegalArgumentException e) {
       throw Starlark.errorf("unknown stock hash %s", name);
     }
+    return new StockHashModule(hash, newFunction, pbkdf2HmacAssist, thread.mutability());
   }
 
   /**
-   * Crypto.Hash.HMAC.new in Java when digestmod is a stock hash module (one carrying a {@link
-   * StockHash}) and the key and message are bytes; None otherwise, for HMAC.star to compute.
+   * Crypto.Hash.HMAC.new in Java when digestmod is a stock hash module ({@link StockHashModule})
+   * and the key and message are bytes; None otherwise, for HMAC.star to compute.
    */
   @StarlarkMethod(name = "hmac_new", documented = false,
       parameters = {@Param(name = "cls"), @Param(name = "key"), @Param(name = "msg"), @Param(name = "digestmod")},
       useStarlarkThread = true)
   public Object hmacNew(Object cls, Object key, Object msg, Object digestmod, StarlarkThread thread)
       throws EvalException, InterruptedException {
-    // read the declared field only: a custom digest's __getattr__ must not run for this probe
-    Object token = digestmod instanceof SimpleStruct struct ? struct.rawField("_larky_stock_hash") : null;
-    if (!(token instanceof StockHash hash) || !(key instanceof StarlarkBytes keyBytes)) {
+    if (!(digestmod instanceof StockHashModule module) || !(key instanceof StarlarkBytes keyBytes)) {
       return Starlark.NONE;
     }
     byte[] message;
@@ -71,7 +74,7 @@ public class CryptoHashModule implements StarlarkValue {
     } else {
       return Starlark.NONE;
     }
-    return LarkyHmac.create(cls, hash, digestmod, keyBytes.toByteArray(), message, thread.mutability());
+    return LarkyHmac.create(cls, module.hash(), digestmod, keyBytes.toByteArray(), message, thread.mutability());
   }
 
   @StarlarkMethod(name = "MD2")

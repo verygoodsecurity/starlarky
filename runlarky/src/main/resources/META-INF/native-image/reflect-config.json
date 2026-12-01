@@ -673,7 +673,7 @@
   {
       "allDeclaredMethods": true,
       "allPublicMethods": true,
-      "name": "com.verygood.security.larky.modules.crypto.Hash.StockHash"
+      "name": "com.verygood.security.larky.modules.crypto.Hash.StockHashModule"
   },
   {
       "allDeclaredFields": true,

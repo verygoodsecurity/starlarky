@@ -140,11 +140,4 @@ def _pbkdf2_hmac_assist(inner, outer, first_digest, iterations):
     fail("NOT IMPLEMENTED")
 
 
-SHA224 = larky.struct(
-    _larky_stock_hash=_JCrypto.Hash.stock_hash("SHA224"),
-    digest_size=digest_size,
-    block_size=block_size,
-    new=new,
-    _pbkdf2_hmac_assist=_pbkdf2_hmac_assist,
-    __name__ = 'SHA224',
-)
+SHA224 = _JCrypto.Hash.stock_module("SHA224", new, _pbkdf2_hmac_assist)

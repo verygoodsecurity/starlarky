@@ -151,11 +151,4 @@ def _pbkdf2_hmac_assist(inner, outer, first_digest, iterations):
     fail("ValueError: Error %s with PBKDF2-HMAC assis for MD5" % result)
 
 
-MD5 = larky.struct(
-    _larky_stock_hash=_JCrypto.Hash.stock_hash("MD5"),
-    digest_size=digest_size,
-    block_size=block_size,
-    new=new,
-    _pbkdf2_hmac_assist=_pbkdf2_hmac_assist,
-    __name__ = 'MD5',
-)
+MD5 = _JCrypto.Hash.stock_module("MD5", new, _pbkdf2_hmac_assist)
