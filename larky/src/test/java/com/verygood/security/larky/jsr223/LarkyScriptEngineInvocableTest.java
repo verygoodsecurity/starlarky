@@ -295,7 +295,7 @@ public class LarkyScriptEngineInvocableTest {
         "holder = larky.mutablestruct(spun = larky.property(_spin))",
         ""));
     final Object holder = engine.getBindings(ScriptContext.ENGINE_SCOPE).get("holder");
-    engine.getBindings(ScriptContext.ENGINE_SCOPE).put("LARKY_EVAL_STEP_LIMIT", 1000L);
+    ((LarkyScriptContext) engine.getContext()).setSettings(EvaluationSettings.builder().stepLimit(1000L).build());
 
     final ScriptException e =
         assertThrows(ScriptException.class, () -> ((Invocable) engine).invokeMethod(holder, "spun"));
