@@ -125,10 +125,10 @@ def SHA512Hash(data=None, truncate=None):
         return h
     self.copy = copy
 
-    def new(data=None, truncate=None):
+    def new(data=None):
         """Create a fresh SHA-512 hash object."""
 
-        return SHA512Hash(data, truncate)
+        return SHA512Hash(data, self._truncate)
     self.new = new
     return self
 

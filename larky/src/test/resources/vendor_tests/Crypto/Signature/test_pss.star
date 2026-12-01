@@ -193,9 +193,6 @@ def _make_mgf(mgf1_hash):
     return lambda x, y: MGF1(x, y, mgf1_hash)
 
 
-# Known failure (not weakened): the 18 SHA-512/256 vectors (rsa_pss_2048_sha512_256_mgf1_28/32) are rejected because
-# Larky's SHA512Hash.new(data) on a truncated hash object returns a full SHA-512 object; upstream's
-# SHA512Hash.new(self, data) keeps self._truncate (Crypto/Hash/SHA512.py, 3.10.1, line 158).
 def TestVectorsPSSWycheproof_cases():
     cases = []
     for filename, groups in WYCHEPROOF_PSS:

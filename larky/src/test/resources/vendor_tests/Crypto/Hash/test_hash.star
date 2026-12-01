@@ -37,6 +37,15 @@ def SHA512_test():
     h = SHA512.new(b('testtest'), truncate="224")
     eq(h.hexdigest(), '353f2beed3409bae708d05b8c33dc4b01ce1723194b215f9b0f2f40e')
 
+    # new() on a truncated object keeps the truncation, as pycryptodome's SHA512Hash.new(self, data) does
+    # (expected digests from pycryptodome 3.10.1: SHA512.new(truncate=t).new(b"abc"))
+    h = SHA512.new(truncate="224").new(b"abc")
+    eq(h.digest_size, 28)
+    eq(h.hexdigest(), '4634270f707b6a54daae7530460842e20e37ed265ceee9a43e8924aa')
+    h = SHA512.new(truncate="256").new(b"abc")
+    eq(h.digest_size, 32)
+    eq(h.hexdigest(), '53048e2681941ef99b2e29b76b4c7dabe4c2d0c634fc6d46e0e2f13107e7af23')
+
 def SHA3_test():
     h = SHA384.new()
     h.update(b"Some data")
