@@ -111,6 +111,11 @@ public final class StarlarkInterop {
     }
   }
 
+  private static final String TOO_MANY_STEPS = "Starlark computation cancelled: too many steps";
+  private static final String PAST_EXPIRATION =
+      "Starlark computation cancelled: past expiration date";
+  private static final String INTERNAL_ERROR_PREFIX = "internal error in StarlarkInterop.";
+
   private final StarlarkSemantics semantics;
   @Nullable private final ModuleProviders providers;
   @Nullable private final StarlarkThread.PrintHandler printHandler;
@@ -191,6 +196,28 @@ public final class StarlarkInterop {
     return budget.expirationMs;
   }
 
+  /**
+   * The outcome a call through this instance that failed with {@code e} reports: STEP_LIMIT or
+   * DEADLINE only when this instance's budget is actually spent, INTERNAL for a Java failure, and
+   * SCRIPT_ERROR otherwise, as {@link LarkyEvaluator#failureOf} classifies an evaluation's failure.
+   */
+  public EvaluationMetadata.Outcome failureOf(EvalException e) {
+    String message = e.getMessage();
+    if (TOO_MANY_STEPS.equals(message)
+        && budget.remainingSteps != null && budget.remainingSteps.get() <= 0) {
+      return EvaluationMetadata.Outcome.STEP_LIMIT;
+    }
+    if (PAST_EXPIRATION.equals(message)
+        && budget.expirationMs != Long.MAX_VALUE
+        && System.currentTimeMillis() > budget.expirationMs) {
+      return EvaluationMetadata.Outcome.DEADLINE;
+    }
+    if (message != null && message.startsWith(INTERNAL_ERROR_PREFIX)) {
+      return EvaluationMetadata.Outcome.INTERNAL;
+    }
+    return EvaluationMetadata.Outcome.SCRIPT_ERROR;
+  }
+
   /** A body that runs on a fresh thread. */
   @FunctionalInterface
   private interface Body<T> {
@@ -214,7 +241,7 @@ public final class StarlarkInterop {
   }
 
   private static String internalErrorMessage(String name, @Nullable Throwable e) {
-    return "internal error in StarlarkInterop." + name + ": "
+    return INTERNAL_ERROR_PREFIX + name + ": "
         + (e == null ? "unknown" : e.getClass().getSimpleName()
             + (e.getMessage() == null ? "" : ": " + e.getMessage()));
   }
@@ -225,12 +252,12 @@ public final class StarlarkInterop {
     if (budget.remainingSteps != null) {
       startSteps = budget.remainingSteps.get();
       if (startSteps <= 0) {
-        throw new EvalException("Starlark computation cancelled: too many steps");
+        throw new EvalException(TOO_MANY_STEPS);
       }
     }
     if (budget.expirationMs != Long.MAX_VALUE
         && System.currentTimeMillis() > budget.expirationMs) {
-      throw new EvalException("Starlark computation cancelled: past expiration date");
+      throw new EvalException(PAST_EXPIRATION);
     }
     try (Mutability mu = Mutability.create("StarlarkInterop." + name)) {
       StarlarkThread thread = StarlarkThread.createTransient(mu, semantics);
