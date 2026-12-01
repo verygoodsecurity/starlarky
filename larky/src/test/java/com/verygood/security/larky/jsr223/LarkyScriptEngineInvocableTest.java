@@ -228,6 +228,80 @@ public class LarkyScriptEngineInvocableTest {
     });
   }
 
+  private static final String COMPUTED_RECEIVER = String.join("\n",
+      "load('@stdlib//larky', 'larky')",
+      "def _getattr(name):",
+      "    if name == 'dynamic':",
+      "        return lambda: 'dyn'",
+      "    return None",
+      "holder = larky.mutablestruct(",
+      "    computed = larky.property(lambda: (lambda: 'prop')),",
+      "    __getattr__ = _getattr,",
+      ")",
+      "");
+
+  /** A host interface for methods that the receiver computes. */
+  public interface Computed {
+    String computed();
+
+    String dynamic();
+  }
+
+  @Test
+  public void invokeMethodFindsMethodsThatAPropertyOrGetattrSupplies() throws Exception {
+    final ScriptEngine engine = evaluated(COMPUTED_RECEIVER);
+    final Object holder = engine.getBindings(ScriptContext.ENGINE_SCOPE).get("holder");
+
+    assertEquals("prop", ((Invocable) engine).invokeMethod(holder, "computed"));
+    assertEquals("dyn", ((Invocable) engine).invokeMethod(holder, "dynamic"));
+    assertThrows(NoSuchMethodException.class, () -> ((Invocable) engine).invokeMethod(holder, "missing"));
+  }
+
+  @Test
+  public void getInterfaceOfAValueFindsMethodsThatAPropertyOrGetattrSupplies() throws Exception {
+    final ScriptEngine engine = evaluated(COMPUTED_RECEIVER);
+    final Object holder = engine.getBindings(ScriptContext.ENGINE_SCOPE).get("holder");
+
+    final Computed computed = ((Invocable) engine).getInterface(holder, Computed.class);
+    assertEquals("prop", computed.computed());
+    assertEquals("dyn", computed.dynamic());
+    assertNull(((Invocable) engine).getInterface(holder, Missing.class));
+  }
+
+  @Test
+  public void aGetattrThatFailsForUnknownNamesIsNoSuchMethod() throws Exception {
+    final ScriptEngine engine = evaluated(String.join("\n",
+        "load('@stdlib//larky', 'larky')",
+        "def _getattr(name):",
+        "    fail('no attribute ' + name)",
+        "holder = larky.mutablestruct(__getattr__ = _getattr)",
+        ""));
+    final Object holder = engine.getBindings(ScriptContext.ENGINE_SCOPE).get("holder");
+
+    final NoSuchMethodException e =
+        assertThrows(NoSuchMethodException.class, () -> ((Invocable) engine).invokeMethod(holder, "missing"));
+    assertTrue(String.valueOf(e.getCause()), e.getCause() instanceof net.starlark.java.eval.EvalException);
+    assertNull(((Invocable) engine).getInterface(holder, Missing.class));
+  }
+
+  @Test
+  public void theStepLimitAppliesToTheLookupOfAMethod() throws Exception {
+    final ScriptEngine engine = evaluated(String.join("\n",
+        "load('@stdlib//larky', 'larky')",
+        "def _spin():",
+        "    for i in range(100000):",
+        "        pass",
+        "    return lambda: 1",
+        "holder = larky.mutablestruct(spun = larky.property(_spin))",
+        ""));
+    final Object holder = engine.getBindings(ScriptContext.ENGINE_SCOPE).get("holder");
+    ((LarkyScriptContext) engine.getContext()).setSettings(EvaluationSettings.builder().stepLimit(1000L).build());
+
+    final ScriptException e =
+        assertThrows(ScriptException.class, () -> ((Invocable) engine).invokeMethod(holder, "spun"));
+    assertTrue(e.getMessage(), e.getMessage().toLowerCase().contains("step"));
+  }
+
   @Test
   public void theStepLimitOfTheContextApplies() throws Exception {
     final ScriptEngine engine = evaluated("def spin():\n    for i in range(100000):\n        pass\n"
