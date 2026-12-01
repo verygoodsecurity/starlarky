@@ -4,9 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
-import java.io.ByteArrayOutputStream;
-import java.io.PrintStream;
-import java.nio.charset.StandardCharsets;
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.regex.Matcher;
@@ -37,15 +36,11 @@ public class LarkyEntrypointStepsTest {
     args[5] = dir.resolve("log.txt").toString();
     System.arraycopy(options, 0, args, 6, options.length);
 
-    PrintStream err = System.err;
-    ByteArrayOutputStream captured = new ByteArrayOutputStream();
-    System.setErr(new PrintStream(captured, true, StandardCharsets.UTF_8));
-    try {
-      new CommandLine(new LarkyEntrypoint()).execute(args);
-    } finally {
-      System.setErr(err);
-    }
-    Matcher m = LINE.matcher(captured.toString(StandardCharsets.UTF_8));
+    StringWriter captured = new StringWriter();
+    CommandLine cmd = new CommandLine(new LarkyEntrypoint());
+    cmd.setErr(new PrintWriter(captured, true));
+    cmd.execute(args);
+    Matcher m = LINE.matcher(captured.toString());
     assertTrue("no steps line in: " + captured, m.find());
     return m;
   }
@@ -76,5 +71,21 @@ public class LarkyEntrypointStepsTest {
             "1000");
 
     assertEquals("STEP_LIMIT", m.group(1));
+  }
+
+  @Test
+  public void aStepLimitThatIsNotPositiveIsAUsageError() throws Exception {
+    Path file = tmp.getRoot().toPath().resolve("script.star");
+    Files.writeString(file, "output = 1\n");
+    for (String limit : new String[] {"0", "-10"}) {
+      StringWriter captured = new StringWriter();
+      CommandLine cmd = new CommandLine(new LarkyEntrypoint());
+      cmd.setErr(new PrintWriter(captured, true));
+
+      int exit = cmd.execute("-s", file.toString(), "--step-limit", limit);
+
+      assertEquals(CommandLine.ExitCode.USAGE, exit);
+      assertTrue(captured.toString(), captured.toString().contains("--step-limit must be positive"));
+    }
   }
 }
