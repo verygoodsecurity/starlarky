@@ -61,7 +61,8 @@ public final class LarkyEvaluator {
    * never copied back into a host's bindings.
    */
   public static boolean isRetiredSettingName(String name) {
-    return name.startsWith(RETIRED_SETTING_PREFIX) || name.equals(RETIRED_EXECUTION_STEPS);
+    return name != null
+        && (name.startsWith(RETIRED_SETTING_PREFIX) || name.equals(RETIRED_EXECUTION_STEPS));
   }
 
   /**
