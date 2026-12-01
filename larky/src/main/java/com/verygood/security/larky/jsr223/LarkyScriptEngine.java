@@ -546,7 +546,7 @@ public class LarkyScriptEngine implements Compilable, Invocable, ScriptEngine {
     checkGlobalScope(context);
     final Map<String, Object> bindings = bindings();
     return LarkyCalls.call(
-        LarkyCalls.method(thiz, name), args, console(LarkyCalls.writer(context)),
+        thread -> LarkyCalls.method(thread, thiz, name), args, console(LarkyCalls.writer(context)),
         LarkyCalls.Limits.of(bindings), providers(bindings));
   }
 
@@ -561,7 +561,10 @@ public class LarkyScriptEngine implements Compilable, Invocable, ScriptEngine {
     if (thiz == null) {
       throw new IllegalArgumentException("thiz is null");
     }
-    return LarkyCalls.proxy(type, name -> LarkyCalls.hasMethod(thiz, name),
+    final Map<String, Object> bindings = bindings();
+    final StreamWriterConsole console = console(LarkyCalls.writer(context));
+    return LarkyCalls.proxy(type,
+        name -> LarkyCalls.hasMethod(thiz, name, console, LarkyCalls.Limits.of(bindings), providers(bindings)),
         (name, args) -> invokeMethod(thiz, name, args));
   }
 
