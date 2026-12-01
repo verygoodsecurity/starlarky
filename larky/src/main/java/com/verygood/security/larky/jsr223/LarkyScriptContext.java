@@ -23,6 +23,7 @@ import java.io.PrintStream;
 import java.io.PrintWriter;
 import java.io.Reader;
 import java.io.Writer;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Objects;
 import javax.annotation.Nullable;
@@ -151,7 +152,7 @@ public class LarkyScriptContext implements ScriptContext {
   @Override
   public synchronized @Nullable Reader getReader() {
     if (defaultInput != null) {
-      reader = new InputStreamReader(defaultInput);
+      reader = new InputStreamReader(defaultInput, StandardCharsets.UTF_8);
       defaultInput = null;
     }
     return reader;
