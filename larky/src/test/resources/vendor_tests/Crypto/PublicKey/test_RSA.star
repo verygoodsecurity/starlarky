@@ -272,6 +272,9 @@ def RSATest_test_generate_bad_arguments():
     asserts.assert_fails(lambda: rsa.generate(1024, e=4), ".*?ValueError: RSA public exponent")
     asserts.assert_fails(lambda: rsa.generate(1024, e=1), ".*?ValueError: RSA public exponent")
     asserts.assert_fails(lambda: rsa.generate(2049), ".*?ValueError: RSA modulus length must be an even number of bits")
+    # key generation cannot be interrupted, so its size stays capped at the largest it accepted before
+    asserts.assert_fails(lambda: rsa.generate(4098), ".*?ValueError: RSA modulus length must be <= 4096")
+    asserts.assert_fails(lambda: rsa.generate(32768), ".*?ValueError: RSA modulus length must be <= 4096")
 
 
 def RSATest_test_construct_2tuple():
@@ -364,10 +367,10 @@ def RSATest_test_raw_rsa_boundary():
     rsa_obj = rsa.generate(1024)
 
     asserts.assert_fails(lambda : rsa_obj._decrypt(rsa_obj.n), ".*?ValueError")
-    asserts.assert_fails(lambda : rsa_obj._encrypt(rsa_obj.n), ".*?ValueError")
+    asserts.assert_fails(lambda : rsa_obj._encrypt(rsa_obj.n), ".*?ValueError: Plaintext too large")
 
     asserts.assert_fails(lambda : rsa_obj._decrypt(-1), ".*?ValueError")
-    asserts.assert_fails(lambda : rsa_obj._encrypt(-1), ".*?ValueError")
+    asserts.assert_fails(lambda : rsa_obj._encrypt(-1), ".*?ValueError: Plaintext too large")
 
 
 def RSATest_test_size():

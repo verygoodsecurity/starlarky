@@ -119,12 +119,22 @@ public class CryptoPublicKeyModule implements StarlarkValue {
    * JDK's where it applies and Bouncy Castle's otherwise, then orders the factors as pycryptodome
    * does. Neither follows them at an odd size, which is refused.
    */
+  /**
+   * The largest modulus {@code generate} makes, the largest size it accepted before it took any even
+   * size. Key generation runs in one Java call, which the step limit and deadline cannot interrupt,
+   * and its cost grows with about the fourth power of the size.
+   */
+  static final int MAX_GENERATE_BITS = 4096;
+
   @StarlarkMethod(name = "generate", parameters = {@Param(name = "bits"), @Param(name = "e")}, useStarlarkThread = true)
   public Dict<String, StarlarkInt> RSA_generate(StarlarkInt bits_, StarlarkInt e_, StarlarkThread thread) throws EvalException {
     BigInteger e = Starlark.isNullOrNone(e_) ? RSAKeyGenParameterSpec.F4 : e_.toBigInteger();
     int bits = bits_.toInt("bits");
     if (bits < 1024) {
       throw Starlark.errorf("ValueError: RSA modulus length must be >= 1024");
+    }
+    if (bits > MAX_GENERATE_BITS) {
+      throw Starlark.errorf("ValueError: RSA modulus length must be <= %d in Larky; received %d", MAX_GENERATE_BITS, bits);
     }
     if (!e.testBit(0) || e.compareTo(BigInteger.valueOf(3)) < 0) {
       throw Starlark.errorf("ValueError: RSA public exponent must be a positive, odd integer larger than 2.");
@@ -163,7 +173,7 @@ public class CryptoPublicKeyModule implements StarlarkValue {
     BigInteger lcm = pMinusOne.divide(pMinusOne.gcd(qMinusOne)).multiply(qMinusOne);
     BigInteger d = e.modInverse(lcm);
     if (n.bitLength() != bits || d.compareTo(BigInteger.ONE.shiftLeft(bits / 2)) < 0) {
-      throw new IllegalStateException("generated RSA key does not have the requested size");
+      throw Starlark.errorf("RSA key generation failed: the key does not have the requested size");
     }
     return Dict.<String, StarlarkInt>builder()
              .put("n", StarlarkInt.of(n))

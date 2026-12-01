@@ -294,8 +294,8 @@ public final class LarkyRsaKey extends LarkyNativeObject {
   public StarlarkInt encryptRaw(Object plaintext, StarlarkThread thread)
       throws EvalException, InterruptedException {
     BigInteger value = CryptoMathModule.indexOf(plaintext, thread, "_encrypt", "plaintext");
-    // As written in pycryptodome 3.10: only a negative value fails here; the engine rejects >= n.
-    if (value.signum() < 0 && value.compareTo(n) < 0) {
+    // pycryptodome's _encrypt: not 0 <= plaintext < n
+    if (value.signum() < 0 || value.compareTo(n) >= 0) {
       throw Starlark.errorf("ValueError: Plaintext too large");
     }
     return StarlarkInt.of(CryptoPublicKeyModule.encryptRaw(n, e, value));
