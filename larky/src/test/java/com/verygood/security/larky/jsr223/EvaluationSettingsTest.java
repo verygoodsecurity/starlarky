@@ -15,6 +15,8 @@ import java.util.Map;
 import javax.script.ScriptContext;
 import javax.script.SimpleBindings;
 import org.junit.Test;
+import net.starlark.java.eval.EvalException;
+import net.starlark.java.eval.StarlarkEvalWrapper;
 
 /**
  * A host gives a run its settings as one {@link EvaluationSettings} on a {@link
@@ -191,8 +193,8 @@ public class EvaluationSettingsTest {
             Outcome.SCRIPT_ERROR, 7, 0, 0, EvaluationMetadata.TREE_WALKER,
             EvaluationSettings.builder().build());
     var failure =
-        new net.starlark.java.eval.StarlarkEvalWrapper.Exc.RuntimeEvalException(
-            new net.starlark.java.eval.EvalException("boom"), null);
+        new StarlarkEvalWrapper.Exc.RuntimeEvalException(
+            new EvalException("boom"), null);
     failure.setMetadata(metadata);
 
     LarkyEvaluationScriptException e =

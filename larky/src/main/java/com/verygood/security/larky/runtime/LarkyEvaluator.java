@@ -37,6 +37,10 @@ import net.starlark.java.syntax.SyntaxError;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.VisibleForTesting;
+import com.google.common.collect.ImmutableList;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * An utility class for traversing and evaluating the config file dependency graph.
@@ -554,13 +558,13 @@ public final class LarkyEvaluator {
 
 
     // Wrapper modules for native modules, which are process-wide singletons: one wrapper each.
-    private static final java.util.concurrent.ConcurrentHashMap<java.util.List<Object>, Module>
-        NATIVE_WRAPPERS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<List<Object>, Module>
+        NATIVE_WRAPPERS = new ConcurrentHashMap<>();
 
     @NotNull
     private Module fromNativeModule(String moduleToLoad) throws IOException, InterruptedException {
-      java.util.List<Object> key =
-          java.util.Arrays.asList(
+      List<Object> key =
+          Arrays.asList(
               moduleToLoad,
               System.identityHashCode(nativeJavaModule.get(moduleToLoad)),
               nativeJavaModule.get(moduleToLoad),
@@ -621,7 +625,7 @@ public final class LarkyEvaluator {
     return ProgramCache.getScript(
         content.cacheNamespace(),
         content.path(),
-        new String(bytes, java.nio.charset.StandardCharsets.UTF_8),
+        new String(bytes, StandardCharsets.UTF_8),
         module,
         options,
         getLarkySemantics(),
@@ -742,8 +746,8 @@ public final class LarkyEvaluator {
   // The bindings of each built-in module class. The classes are stateless (no fields), so one
   // instance per process serves every evaluation; sharing them is what lets cached modules, which
   // capture these values, be reused across evaluations (see ModuleCache).
-  private static final java.util.concurrent.ConcurrentHashMap<Class<?>, ImmutableMap<String, Object>>
-      BUILTIN_BINDINGS = new java.util.concurrent.ConcurrentHashMap<>();
+  private static final ConcurrentHashMap<Class<?>, ImmutableMap<String, Object>>
+      BUILTIN_BINDINGS = new ConcurrentHashMap<>();
 
   private static ImmutableMap<String, Object> builtinBindings(Class<?> module) {
     ImmutableMap.Builder<String, Object> envBuilder = ImmutableMap.builder();
@@ -762,9 +766,9 @@ public final class LarkyEvaluator {
 
   // The merged bindings of each set of built-in module classes (every evaluation uses the same
   // few sets), so that an evaluation only adds its own globals to them.
-  private static final java.util.concurrent.ConcurrentHashMap<
-      com.google.common.collect.ImmutableList<Class<?>>, ImmutableMap<String, Object>>
-      MERGED_BUILTIN_BINDINGS = new java.util.concurrent.ConcurrentHashMap<>();
+  private static final ConcurrentHashMap<
+      ImmutableList<Class<?>>, ImmutableMap<String, Object>>
+      MERGED_BUILTIN_BINDINGS = new ConcurrentHashMap<>();
 
   private static ImmutableMap<String, Object> mergedBuiltinBindings(
       Iterable<Class<?>> globalModules) {
@@ -781,7 +785,7 @@ public final class LarkyEvaluator {
       Map<String, Object> globals) {
     return ImmutableMap.<String, Object>builder()
         .putAll(MERGED_BUILTIN_BINDINGS.computeIfAbsent(
-            com.google.common.collect.ImmutableList.copyOf(globalModules),
+            ImmutableList.copyOf(globalModules),
             LarkyEvaluator::mergedBuiltinBindings))
         .putAll(globals)
         .buildKeepingLast();

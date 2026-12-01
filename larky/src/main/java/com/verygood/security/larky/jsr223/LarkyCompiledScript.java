@@ -40,6 +40,8 @@ import javax.script.CompiledScript;
 import javax.script.ScriptContext;
 import javax.script.ScriptEngine;
 import javax.script.ScriptException;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicReference;
 
 
 /**
@@ -246,8 +248,8 @@ public class LarkyCompiledScript extends CompiledScript {
     ParsedStarFile result;
     EvaluationMetadata completedMetadata = null;
     // what happened in the evaluation, for a failure whose exception carries none
-    final java.util.concurrent.atomic.AtomicReference<EvaluationMetadata> metadata =
-        new java.util.concurrent.atomic.AtomicReference<>();
+    final AtomicReference<EvaluationMetadata> metadata =
+        new AtomicReference<>();
 
     try {
       StarFile script = interpretedFile(context);
@@ -282,8 +284,8 @@ public class LarkyCompiledScript extends CompiledScript {
       return InMemMapBackedStarFile.createStarFile(scriptName, source);
     }
     ImmutableMap.Builder<String, byte[]> files = ImmutableMap.builder();
-    files.put(scriptName, source.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-    modules.forEach((name, text) -> files.put(name, text.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    files.put(scriptName, source.getBytes(StandardCharsets.UTF_8));
+    modules.forEach((name, text) -> files.put(name, text.getBytes(StandardCharsets.UTF_8)));
     return new InMemMapBackedStarFile(files.buildOrThrow(), scriptName, cacheNamespace);
   }
 

@@ -15,6 +15,7 @@
 package net.starlark.java.eval;
 
 import net.starlark.java.syntax.TokenKind;
+import javax.annotation.Nullable;
 
 /**
  * Starlark operators for Java code that implements a Starlark type: the same evaluation as the
@@ -42,7 +43,7 @@ public final class StarlarkOperators {
    * default it fails as the expression does.
    */
   public static Object getattr(
-      StarlarkThread thread, Object object, String name, @javax.annotation.Nullable Object defaultValue)
+      StarlarkThread thread, Object object, String name, @Nullable Object defaultValue)
       throws EvalException, InterruptedException {
     return Starlark.getattr(thread, object, name, defaultValue);
   }

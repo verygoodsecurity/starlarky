@@ -23,6 +23,8 @@ import javax.script.ScriptEngineManager;
 import javax.script.ScriptException;
 import net.starlark.java.eval.StarlarkInt;
 import org.junit.Test;
+import com.verygood.security.larky.runtime.LarkyEvaluator;
+import net.starlark.java.eval.EvalException;
 
 public class LarkyScriptEngineInvocableTest {
 
@@ -298,7 +300,7 @@ public class LarkyScriptEngineInvocableTest {
 
     final NoSuchMethodException e =
         assertThrows(NoSuchMethodException.class, () -> ((Invocable) engine).invokeMethod(holder, "missing"));
-    assertTrue(String.valueOf(e.getCause()), e.getCause() instanceof net.starlark.java.eval.EvalException);
+    assertTrue(String.valueOf(e.getCause()), e.getCause() instanceof EvalException);
     assertNull(((Invocable) engine).getInterface(holder, Missing.class));
   }
 
@@ -373,7 +375,7 @@ public class LarkyScriptEngineInvocableTest {
     assertThrows(NoSuchMethodException.class, () -> ((Invocable) engine).invokeFunction("missing"));
     assertThrows(NoSuchMethodException.class, () -> ((Invocable) engine).invokeMethod("text", "missing"));
     // a call refused for a retired setting binding does not start either
-    engine.put(com.verygood.security.larky.runtime.LarkyEvaluator.RETIRED_EXECUTION_STEPS, 1);
+    engine.put(LarkyEvaluator.RETIRED_EXECUTION_STEPS, 1);
     assertThrows(IllegalArgumentException.class, () -> ((Invocable) engine).invokeFunction("missing"));
 
     assertSame(evaluation, context.metadata());

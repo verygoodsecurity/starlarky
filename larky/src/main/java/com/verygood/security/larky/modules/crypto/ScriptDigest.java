@@ -29,6 +29,7 @@ import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.Tuple;
 
 import org.bouncycastle.crypto.ExtendedDigest;
+import java.util.Arrays;
 
 /** Adapts the Crypto.Hash protocol for providers that accept a digest implementation. */
 final class ScriptDigest implements ExtendedDigest {
@@ -110,7 +111,7 @@ final class ScriptDigest implements ExtendedDigest {
       StarlarkThread thread = CurrentEvaluation.requireThread();
       // The provider can reuse its buffer after this call. Give the callback its own bytes.
       StarlarkBytes chunk =
-          StarlarkBytes.immutableOf(java.util.Arrays.copyOfRange(data, offset, offset + length));
+          StarlarkBytes.immutableOf(Arrays.copyOfRange(data, offset, offset + length));
       if (state == null && blockSize > 0) {
         // HMAC starts the digest with the pad, using the facade's new(data) convention.
         state = method(thread, factory, "new", chunk);

@@ -22,6 +22,7 @@ import static org.junit.Assert.assertTrue;
 
 import com.verygood.security.larky.modules.vgs.ShortCircuit;
 import org.junit.Test;
+import java.util.List;
 
 /** What a host relies on: {@code instanceof ShortCircuit}, and {@link ShortCircuit#response()} to encode. */
 public class ShortCircuitContractTest {
@@ -46,7 +47,7 @@ public class ShortCircuitContractTest {
     LarkyScriptEvaluator.compute(compiled, new LarkyScriptContext(), null, (run, unused) -> {
       Object result = run.call("wrapped");
       assertTrue(result instanceof ShortCircuit);
-      Object original = ((java.util.List<?>) run.call("first_original")).get(0);
+      Object original = ((List<?>) run.call("first_original")).get(0);
       assertSame(original, ((ShortCircuit) result).response());
       assertFalse(((ShortCircuit) result).response() instanceof ShortCircuit);
       return null;

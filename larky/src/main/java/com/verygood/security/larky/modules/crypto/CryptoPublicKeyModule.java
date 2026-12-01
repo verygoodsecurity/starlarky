@@ -94,6 +94,7 @@ import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo;
 import org.bouncycastle.util.BigIntegers;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.VisibleForTesting;
+import org.bouncycastle.asn1.ASN1OctetString;
 
 
 @com.google.errorprone.annotations.Immutable
@@ -352,7 +353,7 @@ public class CryptoPublicKeyModule implements StarlarkValue {
       return seq.size() >= 3 && seq.size() <= 5
           && seq.getObjectAt(0) instanceof ASN1Integer
           && seq.getObjectAt(1) instanceof ASN1Sequence
-          && seq.getObjectAt(2) instanceof org.bouncycastle.asn1.ASN1OctetString;
+          && seq.getObjectAt(2) instanceof ASN1OctetString;
     } catch (RuntimeException notDer) {
       return false;
     }

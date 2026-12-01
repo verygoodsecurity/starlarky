@@ -38,6 +38,7 @@ import net.starlark.java.eval.StarlarkEvalWrapper;
 import net.starlark.java.eval.StarlarkOperators;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.Tuple;
+import net.starlark.java.eval.StarlarkSemantics;
 
 /**
  * An instance of a class that is written in Java. The class is defined with {@link
@@ -132,7 +133,7 @@ public abstract class LarkyNativeObject implements PyObject, Mutability.Freezabl
 
   @Override
   public String __repr__() {
-    return Starlark.repr(this, net.starlark.java.eval.StarlarkSemantics.DEFAULT);
+    return Starlark.repr(this, StarlarkSemantics.DEFAULT);
   }
 
   @Override

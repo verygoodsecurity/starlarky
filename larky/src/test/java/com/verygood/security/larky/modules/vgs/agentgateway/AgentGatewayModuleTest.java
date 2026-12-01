@@ -20,6 +20,9 @@ import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.Starlark;
 import org.junit.After;
 import org.junit.Test;
+import com.verygood.security.larky.jsr223.LarkyScriptContext;
+import com.verygood.security.larky.runtime.EvaluationSettings;
+import javax.script.SimpleBindings;
 
 public class AgentGatewayModuleTest {
 
@@ -124,12 +127,12 @@ public class AgentGatewayModuleTest {
   // As a JSR-223 host gives a run its providers: in the settings of the engine's context.
   private static ParsedStarFile evalWith(ModuleProviders providers, String script) throws ScriptException {
     final LarkyScriptEngine engine = new LarkyScriptEngine();
-    final com.verygood.security.larky.jsr223.LarkyScriptContext context =
-        new com.verygood.security.larky.jsr223.LarkyScriptContext();
+    final LarkyScriptContext context =
+        new LarkyScriptContext();
     context.setSettings(
-        com.verygood.security.larky.runtime.EvaluationSettings.builder().moduleProviders(providers).build());
+        EvaluationSettings.builder().moduleProviders(providers).build());
     engine.setContext(context);
-    return (ParsedStarFile) engine.eval(script, new javax.script.SimpleBindings());
+    return (ParsedStarFile) engine.eval(script, new SimpleBindings());
   }
 
   /** A session whose single card is named after it. */
@@ -168,7 +171,7 @@ public class AgentGatewayModuleTest {
       assertEquals("card:" + name, result.getGlobalEnvironmentVariable("out", Object.class));
     }
     final ScriptException e = assertThrows(ScriptException.class,
-        () -> new LarkyScriptEngine().eval(script, new javax.script.SimpleBindings()));
+        () -> new LarkyScriptEngine().eval(script, new SimpleBindings()));
     assertTrue(e.getMessage(), e.getMessage().contains(AgentGatewayModule.UNAVAILABLE));
   }
 

@@ -44,6 +44,7 @@ import org.bouncycastle.util.encoders.Hex;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.bouncycastle.asn1.pkcs.RSAPrivateKey;
 
 public class CryptoPublicKeyModuleTest {
 
@@ -120,7 +121,7 @@ public class CryptoPublicKeyModuleTest {
     generator.initialize(1024);
     var key = (RSAPrivateCrtKey) generator.generateKeyPair().getPrivate();
     var algorithm = PrivateKeyInfo.getInstance(key.getEncoded()).getPrivateKeyAlgorithm();
-    var encodedKey = new org.bouncycastle.asn1.pkcs.RSAPrivateKey(key.getModulus(),
+    var encodedKey = new RSAPrivateKey(key.getModulus(),
         key.getPublicExponent(), key.getPrivateExponent(), key.getPrimeP(), key.getPrimeQ(),
         key.getPrimeExponentP().add(BigInteger.ONE), key.getPrimeExponentQ(), key.getCrtCoefficient());
     var encoded = StarlarkBytes.immutableOf(new PrivateKeyInfo(algorithm, encodedKey).getEncoded());

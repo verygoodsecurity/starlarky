@@ -16,6 +16,7 @@ import javax.script.ScriptException;
 import javax.script.SimpleBindings;
 import javax.script.SimpleScriptContext;
 import org.junit.Test;
+import com.verygood.security.larky.runtime.LarkyEvaluator;
 
 /**
  * A host gives a run its settings on a {@link LarkyScriptContext}, never as bindings: a script
@@ -110,7 +111,7 @@ public class HostSettingsTest {
 
   @Test
   public void aNullBindingNameIsNotARetiredSetting() {
-    assertThat(com.verygood.security.larky.runtime.LarkyEvaluator.isRetiredSettingName(null))
+    assertThat(LarkyEvaluator.isRetiredSettingName(null))
         .isFalse();
   }
 

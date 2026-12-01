@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 import net.starlark.java.eval.EvalException;
+import com.google.errorprone.annotations.Immutable;
 
 /**
  * Translates a Python {@code re} pattern into an equivalent RE2 pattern.
@@ -51,11 +52,11 @@ final class PyRegexTranslator {
 
   /** Placeholders for the constructs whose RE2 spelling depends on the input. */
   /** One element of a translated pattern: RE2 text, or a {@link Marker}. */
-  @com.google.errorprone.annotations.Immutable
+  @Immutable
   sealed interface Piece permits Text, Marker {}
 
   /** RE2 text that needs no further rewriting. */
-  @com.google.errorprone.annotations.Immutable
+  @Immutable
   record Text(String re2) implements Piece {}
 
   enum Marker implements Piece {
@@ -66,7 +67,7 @@ final class PyRegexTranslator {
   }
 
   /** The translated pattern: RE2 text interleaved with {@link Marker}s, plus group metadata. */
-  @com.google.errorprone.annotations.Immutable
+  @Immutable
   static final class Translation {
     final ImmutableList<Piece> pieces;
     final int groups;

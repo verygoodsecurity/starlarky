@@ -22,6 +22,7 @@ import java.time.Instant;
 import java.util.Objects;
 import java.util.OptionalLong;
 import javax.annotation.Nullable;
+import net.starlark.java.eval.StarlarkThread;
 
 /**
  * The settings a host gives one evaluation: its step limit, its expiration date and its {@code
@@ -110,7 +111,7 @@ public final class EvaluationSettings {
   // of the evaluation's step limit; a library file that is not charged has no step limit.
   /** Installs these settings on a script thread, accounting for steps already charged. */
   public void applyTo(
-      net.starlark.java.eval.StarlarkThread thread, boolean libraryFile, long chargedSteps) {
+      StarlarkThread thread, boolean libraryFile, long chargedSteps) {
     moduleProviders.installOn(thread);
     if (stepLimit != Long.MAX_VALUE && !(libraryFile && !chargeLibraryInit)) {
       thread.setMaxExecutionSteps(Math.max(0, stepLimit - chargedSteps));

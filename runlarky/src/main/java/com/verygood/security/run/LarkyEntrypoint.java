@@ -23,6 +23,8 @@ import com.verygood.security.run.repl.LarkyRepl;
 
 import lombok.SneakyThrows;
 import picocli.CommandLine;
+import java.io.PrintWriter;
+import java.util.Map;
 
 
 @CommandLine.Command(
@@ -96,7 +98,7 @@ public class LarkyEntrypoint implements Callable<Integer> {
       throw new CommandLine.ParameterException(
           spec.commandLine(), "--step-limit must be positive, not " + stepLimit);
     }
-    java.io.PrintWriter err = spec.commandLine().getErr();
+    PrintWriter err = spec.commandLine().getErr();
 
     Path tempdir =  Paths.get(System.getProperty("java.io.tmpdir"), "larky-runner");
     String timestamp = String.valueOf(System.currentTimeMillis());
@@ -135,7 +137,7 @@ public class LarkyEntrypoint implements Callable<Integer> {
         new LarkyScript(
             ModuleSupplier.CORE_MODULES,
             StarlarkMode.STRICT,
-            java.util.Map.of(),
+            Map.of(),
             settings.build());
 
     // through the evaluation's StarlarkInterop: a struct's toString runs its __repr__ (Starlark code)
