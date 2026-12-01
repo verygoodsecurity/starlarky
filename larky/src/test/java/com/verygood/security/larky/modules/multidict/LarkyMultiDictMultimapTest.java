@@ -130,4 +130,36 @@ public class LarkyMultiDictMultimapTest {
       }
     }
   }
+
+  /** An istr key is a script object: hashing it from Java, after evaluation, must not call into Starlark. */
+  @Test
+  public void istrKeysAreReadableFromJavaAfterEvaluation() throws Exception {
+    for (String ctor : List.of("CIMultiDict", "MultiDict")) {
+      ListMultimap<Object, Object> md = global("""
+          load("@vendor//multidict", "CIMultiDict", "MultiDict", "istr")
+          md = %s([(istr("Set-Cookie"), "a=1"), ("X-Trace", "one"), (istr("set-cookie"), "b=2")])
+          key = istr("Set-Cookie")
+          """.formatted(ctor), "md");
+      boolean ci = ctor.equals("CIMultiDict");
+
+      // an istr key shows as its string, in every view
+      assertEquals(ctor, ci ? 2 : 3, md.keySet().size());
+      assertEquals(ctor, ci ? List.of("Set-Cookie", "X-Trace") : List.of("Set-Cookie", "X-Trace", "set-cookie"),
+          List.copyOf(md.keySet()));
+      assertTrue(ctor, md.keySet().contains("X-Trace"));
+      assertTrue(ctor, md.keySet().contains("Set-Cookie"));
+      assertEquals(ctor, ci ? 2 : 3, md.asMap().size());
+      assertEquals(ctor, List.of("a=1"), List.copyOf(md.asMap().get("Set-Cookie")).subList(0, 1));
+      assertTrue(ctor, md.containsKey("Set-Cookie"));
+      assertTrue(ctor, md.containsEntry("Set-Cookie", "a=1"));
+      assertEquals(ctor, ci ? List.of("a=1", "b=2") : List.of("a=1"), List.copyOf(md.get("Set-Cookie")));
+      assertEquals(ctor, 3, md.keys().size());
+      assertEquals(ctor, 1, md.keys().count("X-Trace"));
+      assertEquals(ctor, "Set-Cookie", List.copyOf(md.entries()).get(0).getKey());
+      assertEquals(ctor, 3, md.entries().size());
+      md.entries().hashCode();
+      md.keySet().hashCode();
+      md.asMap().hashCode();
+    }
+  }
 }
