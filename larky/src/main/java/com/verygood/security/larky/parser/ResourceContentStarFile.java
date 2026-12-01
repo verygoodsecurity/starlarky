@@ -44,15 +44,17 @@ public class ResourceContentStarFile implements StarFile {
     this.bundledLibrary = bundledLibrary;
   }
 
+  /** Reads a UTF-8 source from {@code inputStream} and closes it. */
   public static ResourceContentStarFile buildStarFile(String resourcePath, InputStream inputStream) throws IOException {
     return buildStarFile(resourcePath, inputStream, false);
   }
 
   private static ResourceContentStarFile buildStarFile(
       String resourcePath, InputStream inputStream, boolean bundledLibrary) throws IOException {
-    byte[] content = CharStreams.toString(new InputStreamReader(inputStream, StandardCharsets.UTF_8))
-        .getBytes();
-    return new ResourceContentStarFile(resourcePath, content, bundledLibrary);
+    try (InputStreamReader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
+      byte[] content = CharStreams.toString(reader).getBytes(StandardCharsets.UTF_8);
+      return new ResourceContentStarFile(resourcePath, content, bundledLibrary);
+    }
   }
 
   // Resource contents by load label. Larky's own .star resources cannot change while the class

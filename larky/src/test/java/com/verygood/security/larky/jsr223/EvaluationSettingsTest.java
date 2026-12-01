@@ -183,4 +183,21 @@ public class EvaluationSettingsTest {
     assertThat(EvaluationSettings.NONE.expirationMs().isPresent()).isFalse();
     assertThat(EvaluationSettings.NONE.moduleProviders()).isSameInstanceAs(ModuleProviders.NONE);
   }
+
+  @Test
+  public void metadataIsFoundUnderAWrappedEvaluationFailure() {
+    EvaluationMetadata metadata =
+        new EvaluationMetadata(
+            Outcome.SCRIPT_ERROR, 7, 0, 0, EvaluationMetadata.TREE_WALKER,
+            EvaluationSettings.builder().build());
+    var failure =
+        new net.starlark.java.eval.StarlarkEvalWrapper.Exc.RuntimeEvalException(
+            new net.starlark.java.eval.EvalException("boom"), null);
+    failure.setMetadata(metadata);
+
+    LarkyEvaluationScriptException e =
+        LarkyEvaluationScriptException.of(new RuntimeException("wrapped", failure));
+
+    assertThat(e.metadata()).isSameInstanceAs(metadata);
+  }
 }
