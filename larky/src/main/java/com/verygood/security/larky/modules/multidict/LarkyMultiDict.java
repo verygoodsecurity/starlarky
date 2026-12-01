@@ -735,8 +735,10 @@ public final class LarkyMultiDict extends SimpleStruct implements Mutability.Fre
     List<Entry> items = new ArrayList<>();
     if (!args.isEmpty()) {
       Object arg = args.get(0);
-      if (kwargs.isEmpty() && arg instanceof LarkyMultiDict md) {
-        // another multidict's entries, identities included
+      if (kwargs.isEmpty()
+          && arg instanceof LarkyMultiDict md
+          && !md.overridden(Method.ITEMS.starlarkName)) {
+        // another multidict's entries, identities included (unless it overrides items())
         items.addAll(md.store.entries);
         if (update) {
           updateItems(thread, items);

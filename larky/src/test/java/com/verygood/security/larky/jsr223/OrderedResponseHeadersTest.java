@@ -42,6 +42,30 @@ public class OrderedResponseHeadersTest {
   }
 
   @Test
+  public void constructorUsesOverriddenItemsOfNativeMultidict() throws Exception {
+    ParsedStarFile result = eval("""
+        load('@vendor//multidict', 'CIMultiDict')
+        supplied = CIMultiDict([("X-Backing", "stored")])
+        def overriding_items():
+            return [
+                ("Set-Cookie", "a=1"),
+                ("X-Trace", "trace"),
+                ("set-cookie", "b=2"),
+            ]
+        supplied.items = overriding_items
+        response = VGSHttpResponse(headers=supplied)
+        items = list(response.headers.items())
+        """);
+
+    assertThat(result.getGlobalEnvironmentVariable("items", List.class))
+        .containsExactly(
+            Tuple.of("Set-Cookie", "a=1"),
+            Tuple.of("X-Trace", "trace"),
+            Tuple.of("set-cookie", "b=2"))
+        .inOrder();
+  }
+
+  @Test
   public void caseOnlyRenameRetainsAllValuesWhenOldValuesAreRemovedFirst() throws Exception {
     ParsedStarFile result = eval("""
         def rename_headers():
