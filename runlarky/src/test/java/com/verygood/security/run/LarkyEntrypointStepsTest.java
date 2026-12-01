@@ -1,6 +1,7 @@
 package com.verygood.security.run;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
@@ -87,5 +88,34 @@ public class LarkyEntrypointStepsTest {
       assertEquals(CommandLine.ExitCode.USAGE, exit);
       assertTrue(captured.toString(), captured.toString().contains("--step-limit must be positive"));
     }
+  }
+
+  @Test
+  public void aResultThatCannotBeRenderedIsNotReportedAsOk() throws Exception {
+    Path dir = tmp.getRoot().toPath();
+    Path file = dir.resolve("script.star");
+    Files.writeString(
+        file,
+        "load('@stdlib//larky', 'larky')\n"
+            + "def _repr():\n"
+            + "    fail('cannot render')\n"
+            + "R = larky.struct(__repr__ = _repr)\n"
+            + "[R]\n");
+    StringWriter captured = new StringWriter();
+    CommandLine cmd = new CommandLine(new LarkyEntrypoint());
+    cmd.setErr(new PrintWriter(captured, true));
+
+    int exit =
+        cmd.execute(
+            "-s", file.toString(),
+            "-o", dir.resolve("out.txt").toString(),
+            "-l", dir.resolve("log.txt").toString(),
+            "--steps");
+
+    assertNotEquals(CommandLine.ExitCode.OK, exit);
+    Matcher m = LINE.matcher(captured.toString());
+    assertTrue("no steps line in: " + captured, m.find());
+    assertEquals(captured.toString(), "SCRIPT_ERROR", m.group(1));
+    assertFalse(captured.toString(), m.find());
   }
 }
