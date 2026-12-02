@@ -240,12 +240,49 @@ public class LarkyScript {
     Object output;
     try {
       output = evaluator.eval(content).output();
-    } finally {
-      if (metadata != null && evaluator.lastMetadata() != null) {
-        metadata.accept(evaluator.lastMetadata());
-      }
+    } catch (Throwable e) {
+      reportMetadata(metadata, evaluator.lastMetadata());
+      throw e;
     }
-    return evaluator.interop().javaString(output);
+    // Rendering the output can run Starlark code (a struct's __repr__) and fail, so the outcome
+    // is reported after it: a run that ends in an error never reports OK. Its steps are not part
+    // of executedSteps, which counts the script's evaluation.
+    String rendered;
+    try {
+      rendered = evaluator.interop().javaString(output);
+    } catch (EvalException e) {
+      reportMetadata(
+          metadata, withOutcome(evaluator.lastMetadata(), evaluator.interop().failureOf(e)));
+      throw e;
+    } catch (InterruptedException e) {
+      reportMetadata(
+          metadata, withOutcome(evaluator.lastMetadata(), EvaluationMetadata.Outcome.INTERRUPTED));
+      throw e;
+    } catch (RuntimeException | Error e) {
+      reportMetadata(
+          metadata, withOutcome(evaluator.lastMetadata(), EvaluationMetadata.Outcome.INTERNAL));
+      throw e;
+    }
+    reportMetadata(metadata, evaluator.lastMetadata());
+    return rendered;
+  }
+
+  private static void reportMetadata(
+      @javax.annotation.Nullable java.util.function.Consumer<EvaluationMetadata> consumer,
+      @javax.annotation.Nullable EvaluationMetadata metadata) {
+    if (consumer != null && metadata != null) {
+      consumer.accept(metadata);
+    }
+  }
+
+  @javax.annotation.Nullable
+  private static EvaluationMetadata withOutcome(
+      @javax.annotation.Nullable EvaluationMetadata m, EvaluationMetadata.Outcome outcome) {
+    return m == null
+        ? null
+        : new EvaluationMetadata(
+            outcome, m.executedSteps(), m.libraryInitSteps(), m.elapsedNanos(), m.engine(),
+            m.settings());
   }
 
   public ParsedStarFile evaluate(StarFile content, Console console)
