@@ -43,9 +43,12 @@ jobs:
 
       - name: GraalVM version
         id: graalvm-version
-        # The GraalVM cache is keyed by the GraalVM install_graalvm.sh installs, not by the script's
-        # text, so an edit that keeps the version (e.g. to the download) keeps the cache.
-        run: echo "version=$(sed -n -E 's/^GRAALVM_(RELEASE|JAVA_VERSION)=//p' install_graalvm.sh | tr -d '\r' | paste -sd- -)" >> "$GITHUB_OUTPUT"
+        # The GraalVM cache is keyed by the GraalVM install_graalvm.sh installs (its versions and the
+        # archives' checksums), not by the script's text, so an edit that keeps the archives keeps the cache.
+        run: |
+          versions=$(sed -n -E 's/^GRAALVM_(RELEASE|JAVA_VERSION)=//p' install_graalvm.sh | tr -d '\r' | paste -sd- -)
+          checksums=$(sed -n -E 's/^ *GRAALVM_SHA256=//p' install_graalvm.sh | tr -d '\r' | git hash-object --stdin)
+          echo "version=${versions}-${checksums::12}" >> "$GITHUB_OUTPUT"
 
       - name: Cache GraalVM Home
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
