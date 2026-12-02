@@ -17,6 +17,7 @@ import net.starlark.java.annot.ParamType;
 import net.starlark.java.annot.StarlarkMethod;
 import net.starlark.java.eval.BuiltinFunction;
 import net.starlark.java.eval.Dict;
+import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.NoneType;
 import net.starlark.java.eval.Printer;
 import net.starlark.java.eval.Starlark;
@@ -70,6 +71,16 @@ public final class LarkyGlobals {
   @StarlarkConstructor
   public SimpleStruct mutablestruct(Dict<String, Object> kwargs, StarlarkThread thread) {
     return SimpleStruct.mutable(kwargs, thread);
+  }
+
+  @StarlarkMethod(
+      name = "_mutablestruct_factory",
+      documented = false,
+      parameters = {@Param(name = "methods")},
+      useStarlarkThread = true)
+  public StarlarkCallable mutableStructFactory(Dict<?, ?> methods, StarlarkThread thread)
+      throws EvalException {
+    return SimpleStruct.mutableFactory(methods, thread);
   }
 
 

@@ -10,6 +10,7 @@ import javax.script.ScriptException;
 import javax.script.SimpleBindings;
 import javax.script.SimpleScriptContext;
 import org.junit.Test;
+import com.verygood.security.larky.runtime.ProgramCacheAccess;
 
 /** Tests of {@link LarkyScriptEngine#MODULES} and {@link LarkyScriptEngine#CACHE_NAMESPACE}. */
 public class LarkyScriptEngineModulesTest {
@@ -132,12 +133,12 @@ public class LarkyScriptEngineModulesTest {
     // Scripts no other test evaluates, so neither is cached yet.
     String host = HOST + "\nhost_marker = 'namespaces'\n";
     String customer = CUSTOMER + "\nmarker = 'namespaces'\n";
-    long before = com.verygood.security.larky.runtime.ProgramCacheAccess.scriptCount();
+    long before = ProgramCacheAccess.scriptCount();
     eval(host, Map.of("larky.star", customer), "tenant-a");
     eval(host, Map.of("larky.star", customer), "tenant-a");
-    long one = com.verygood.security.larky.runtime.ProgramCacheAccess.scriptCount();
+    long one = ProgramCacheAccess.scriptCount();
     eval(host, Map.of("larky.star", customer), "tenant-b");
-    long two = com.verygood.security.larky.runtime.ProgramCacheAccess.scriptCount();
+    long two = ProgramCacheAccess.scriptCount();
     // The host script is cached once; the customer file once per namespace.
     assertThat(one - before).isEqualTo(2);
     assertThat(two - one).isEqualTo(1);

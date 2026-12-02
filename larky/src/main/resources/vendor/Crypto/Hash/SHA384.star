@@ -141,11 +141,4 @@ def _pbkdf2_hmac_assist(inner, outer, first_digest, iterations):
     fail("NOT IMPLEMENTED")
 
 
-SHA384 = larky.struct(
-    digest_size=digest_size,
-    block_size=block_size,
-    new=new,
-    _pbkdf2_hmac_assist=_pbkdf2_hmac_assist,
-    __name__ = 'SHA384',
-
-)
+SHA384 = _JCrypto.Hash.hash_module("SHA384", new, _pbkdf2_hmac_assist)

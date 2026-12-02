@@ -27,13 +27,15 @@
 load("@stdlib//unittest", unittest="unittest")
 load("@stdlib//binascii", binascii="binascii")
 load("@stdlib//types", types="types")
+load("@stdlib//jcrypto", jcrypto="jcrypto")
+load("@stdlib//larky", larky="larky")
 load("@stdlib//re", re="re")
 load("@vendor//asserts", asserts="asserts")
 load("@vendor//Crypto/Random", Random="Random")
 load("@vendor//Crypto/PublicKey/RSA", RSA="RSA")
 load("@vendor//Crypto/Math/Numbers", Integer="Integer")
 load("@vendor//Crypto/Util/number", bytes_to_long="bytes_to_long",
-     inverse="inverse")
+     inverse="inverse", GCD="GCD", size="size")
 
 # Test vectors from "RSA-OAEP and RSA-PSS test vectors (.zip file)"
 #   ftp://ftp.rsasecurity.com/pub/pkcs/pkcs-1/pkcs-1v2-1-vec.zip
@@ -234,6 +236,50 @@ def RSATest_test_generate_3args():
     asserts.assert_that(65537).is_equal_to(rsaObj.e)
 
 
+def _check_generated_like_pycryptodome(key, bits, e):
+    # pycryptodome's RSA.generate (FIPS 186-4 B.3.1/B.3.3)
+    p, q = key.p, key.q
+    asserts.assert_that(p < q).is_true()
+    asserts.assert_that(size(key.n)).is_equal_to(bits)
+    asserts.assert_that(p * q).is_equal_to(key.n)
+    asserts.assert_that(key.e).is_equal_to(e)
+    asserts.assert_that((key.u * p) % q).is_equal_to(1)
+    lcm = (p - 1) * (q - 1) // GCD(p - 1, q - 1)
+    asserts.assert_that(key.d).is_equal_to(inverse(e, lcm))
+    asserts.assert_that(key.d >= pow(2, bits // 2)).is_true()
+    asserts.assert_that(GCD(p - 1, e)).is_equal_to(1)
+    asserts.assert_that(GCD(q - 1, e)).is_equal_to(1)
+    asserts.assert_that(abs(p - q) > pow(2, bits // 2 - 100)).is_true()
+    # each factor is above sqrt(2) * 2^(size - 1): its square is above 2^(2 * size - 1)
+    half = bits // 2
+    asserts.assert_that(size(p)).is_equal_to(half)
+    asserts.assert_that(size(q)).is_equal_to(half)
+    asserts.assert_that(p * p > pow(2, 2 * half - 1)).is_true()
+    asserts.assert_that(q * q > pow(2, 2 * half - 1)).is_true()
+
+
+def RSATest_test_generate_layout():
+    # 1024 and 1536 bits, and e=3, use Bouncy Castle's generator; 2048 bits the JDK's
+    for bits, e in [(1024, 65537), (1024, 3), (1536, 65537), (2048, 65537)]:
+        key = rsa.generate(bits, e=e)
+        _check_generated_like_pycryptodome(key, bits, e)
+        m = 0x1234567890abcdef
+        asserts.assert_that(key._decrypt(key._encrypt(m))).is_equal_to(m)
+
+
+def RSATest_test_generate_bad_arguments():
+    asserts.assert_fails(lambda: rsa.generate(512), ".*?ValueError: RSA modulus length must be >= 1024")
+    asserts.assert_fails(lambda: rsa.generate(1024, e=4), ".*?ValueError: RSA public exponent")
+    asserts.assert_fails(lambda: rsa.generate(1024, e=1), ".*?ValueError: RSA public exponent")
+    asserts.assert_fails(lambda: rsa.generate(2049), ".*?ValueError: RSA modulus length must be an even number of bits")
+    # key generation cannot be interrupted, so its size stays capped at the largest it accepted before
+    asserts.assert_fails(lambda: rsa.generate(4098), ".*?ValueError: RSA modulus length must be <= 4096")
+    asserts.assert_fails(lambda: rsa.generate(32768), ".*?ValueError: RSA modulus length must be <= 4096")
+    # d * e = 1 must fail at once: factor recovery used to halve d * e - 1 = 0 forever
+    n = rsa.generate(1024).n
+    asserts.assert_fails(lambda: rsa.construct((n, 1, 1)), ".*?ValueError: Unable to compute factors p and q")
+
+
 def RSATest_test_construct_2tuple():
     """RSA (default implementation) constructed key (2-tuple)"""
     pub = rsa.construct((n, e))
@@ -324,16 +370,113 @@ def RSATest_test_raw_rsa_boundary():
     rsa_obj = rsa.generate(1024)
 
     asserts.assert_fails(lambda : rsa_obj._decrypt(rsa_obj.n), ".*?ValueError")
-    asserts.assert_fails(lambda : rsa_obj._encrypt(rsa_obj.n), ".*?ValueError")
+    asserts.assert_fails(lambda : rsa_obj._encrypt(rsa_obj.n), ".*?ValueError: Plaintext too large")
 
     asserts.assert_fails(lambda : rsa_obj._decrypt(-1), ".*?ValueError")
-    asserts.assert_fails(lambda : rsa_obj._encrypt(-1), ".*?ValueError")
+    asserts.assert_fails(lambda : rsa_obj._encrypt(-1), ".*?ValueError: Plaintext too large")
 
 
 def RSATest_test_size():
     pub = rsa.construct((n, e))
     asserts.assert_that(pub.size_in_bits()).is_equal_to(1024)
     asserts.assert_that(pub.size_in_bytes()).is_equal_to(128)
+
+
+def RSATest_test_provider_private_operation():
+    ciphertext = rsa.construct((n, e))._encrypt(42)
+    private_key = dict(n=n, e=e, d=d, p=p, q=q, u=inverse(p, q))
+    asserts.eq(jcrypto.PublicKey.RSA.private_operation(private_key, ciphertext), 42)
+    asserts.eq(jcrypto.PublicKey.RSA.private_operation(dict(n=n, e=e, d=d), ciphertext), 42)
+    asserts.assert_fails(
+        lambda: jcrypto.PublicKey.RSA.private_operation(private_key, n),
+        ".*Ciphertext too large",
+    )
+
+
+def RSATest_test_provider_key_validation():
+    private_key = dict(n=n, e=e, d=d, p=p, q=q, u=inverse(p, q))
+    jcrypto.PublicKey.RSA.validate_key(private_key)
+    private_key["q"] = p
+    asserts.assert_fails(
+        lambda: jcrypto.PublicKey.RSA.validate_key(private_key),
+        ".*RSA factors do not match modulus",
+    )
+    composite_factor = dict(n=99, e=5, d=13, p=9, q=11, u=5)
+    asserts.assert_fails(
+        lambda: jcrypto.PublicKey.RSA.validate_key(composite_factor),
+        ".*RSA factor p is composite",
+    )
+
+
+def RSATest_test_import_check_primality():
+    # Synthetic PKCS#1 private key whose first factor is 9. The other checks pass.
+    encoded = binascii.unhexlify("301b02010002016302010702011702010902010b020107020103020105")
+    asserts.assert_fails(lambda: rsa.import_key(encoded), ".*RSA factor p is composite")
+    key = rsa.importKey(encoded, check_primality=False)
+    asserts.eq(key.p, 9)
+
+    # Change d so e * d is no longer 1 modulo lcm(p - 1, q - 1).
+    bad_exponent = binascii.unhexlify("301b02010002016302010702011302010902010b020107020103020105")
+    asserts.assert_fails(
+        lambda: rsa.import_key(bad_exponent, check_primality=False),
+        ".*Invalid RSA condition",
+    )
+
+
+def RSATest_test_construct_check_primality():
+    components = (99, 7, 23, 9, 11, 5)
+    asserts.assert_fails(lambda: rsa.construct(components), ".*RSA factor p is composite")
+    key = rsa.construct(components, check_primality=False)
+    asserts.eq(key.p, 9)
+
+
+def RSATest_test_key_components_are_fixed():
+    source = rsa.construct((n, e, d, p, q), check_primality=False)
+    encoded = jcrypto.IO.PKCS8.wrap(source.export_key('DER'), rsa.oid, None)
+    key = rsa.import_key(encoded, check_primality=False)
+    encrypted = source._encrypt(42)
+    asserts.eq(key._decrypt(encrypted), 42)
+    # As in pycryptodome, the components are read-only, and other attributes a script sets do
+    # not change the key.
+    def set_e():
+        key.e = 3
+    asserts.assert_fails(set_e, ".*")
+    key._e = Integer(3)
+    key._p = Integer(q)
+    asserts.eq(key.e, e)
+    asserts.eq(key._decrypt(encrypted), 42)
+
+
+def RSATest_test_unchecked_key_is_checked_when_used():
+    # Without the consistency checks, the private operation checks the factors itself.
+    encrypted = rsa.construct((n, e))._encrypt(42)
+    key = rsa.construct((n, e, d, p, q + 2, inverse(p, q)), consistency_check=False)
+    asserts.assert_fails(lambda: key._decrypt(encrypted), ".*RSA factors do not match modulus")
+    swapped = rsa.construct((n, e, d, q, p, inverse(q, p)), consistency_check=False)
+    asserts.eq(swapped._decrypt(encrypted), 42)
+
+
+def RSATest_test_key_class():
+    key = rsa.construct((n, e, d, p, q))
+    asserts.eq(key.__class__, rsa.RsaKey)
+    asserts.eq(key.__name__, "_RsaKey")
+    asserts.assert_that(larky.is_instance(key, rsa.RsaKey)).is_true()
+    asserts.eq(rsa.RsaKey(n=n, e=e), key.public_key())
+    asserts.assert_fails(lambda: {key: 1}, ".*unhashable type")
+
+
+def RSATest_test_private_exponent_coprime_to_factors():
+    # d shares the factor p with n: the coprimality check fails before the later checks.
+    asserts.assert_fails(lambda: rsa.construct((n, e, p * 3, p, q)),
+                         ".*RSA private exponent is not coprime to modulus")
+    asserts.assert_fails(lambda: rsa.construct((n, e, q * 5, p, q), check_primality=False),
+                         ".*RSA private exponent is not coprime to modulus")
+    # Negative factors whose product is n (with u given, so construct() checks them): the
+    # coprimality check still runs, then they are rejected as factors.
+    asserts.assert_fails(lambda: rsa.construct((n, e, d, -p, -q, 5)),
+                         ".*RSA factors do not match modulus")
+    asserts.assert_fails(lambda: rsa.construct((n, e, p * 3, -p, -q, 5)),
+                         ".*RSA private exponent is not coprime to modulus")
 
 
 def _testsuite():
@@ -343,6 +486,8 @@ def _testsuite():
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_generate_3args))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_generate_2arg))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_generate_3args))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_generate_layout))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_generate_bad_arguments))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_construct_2tuple))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_construct_3tuple))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_construct_4tuple))
@@ -356,6 +501,14 @@ def _testsuite():
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_repr))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_raw_rsa_boundary))
     _suite.addTest(unittest.FunctionTestCase(RSATest_test_size))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_provider_private_operation))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_provider_key_validation))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_import_check_primality))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_construct_check_primality))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_key_components_are_fixed))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_unchecked_key_is_checked_when_used))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_key_class))
+    _suite.addTest(unittest.FunctionTestCase(RSATest_test_private_exponent_coprime_to_factors))
     return _suite
 
 

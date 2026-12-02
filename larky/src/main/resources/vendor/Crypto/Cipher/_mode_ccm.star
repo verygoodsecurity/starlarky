@@ -40,7 +40,7 @@ load("@stdlib//struct", struct="struct")
 load("@stdlib//types", types="types")
 load("@vendor//Crypto/Cipher/_mode_cbc", CbcMode="CbcMode")
 load("@vendor//Crypto/Cipher/_mode_ctr", CtrMode="CtrMode")
-load("@vendor//Crypto/Hash", BLAKE2s="BLAKE2s")
+load("@vendor//Crypto/Hash/BLAKE2s", BLAKE2s="BLAKE2s")
 load("@vendor//Crypto/Random", get_random_bytes="get_random_bytes")
 load("@vendor//Crypto/Util/number", long_to_bytes="long_to_bytes")
 load("@vendor//Crypto/Util/py3compat", bord="bord", _copy_bytes="copy_bytes")
@@ -669,7 +669,7 @@ def _class_CcmMode():
         "encrypt_and_digest": encrypt_and_digest,
         "decrypt_and_verify": decrypt_and_verify,
     }
-    return types.new_class("CcmMode", (object,), {}, lambda x: x.update(__ns))
+    return type("CcmMode", (object,), __ns)
 
 
 _CcmMode = _class_CcmMode()

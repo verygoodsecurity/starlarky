@@ -42,6 +42,8 @@ import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.Module;
 import net.starlark.java.eval.StarlarkSemantics;
 import net.starlark.java.syntax.FileOptions;
+import java.util.function.Consumer;
+import javax.annotation.Nullable;
 
 /**
  * Loads Larky out of Starlark files.
@@ -234,7 +236,7 @@ public class LarkyScript {
       StarFile content,
       ModuleSet moduleSet,
       Console console,
-      @javax.annotation.Nullable java.util.function.Consumer<EvaluationMetadata> metadata)
+      @Nullable Consumer<EvaluationMetadata> metadata)
       throws IOException, InterruptedException, EvalException {
     LarkyEvaluator evaluator = newEvaluator(moduleSet, console);
     Object output;
@@ -268,16 +270,16 @@ public class LarkyScript {
   }
 
   private static void reportMetadata(
-      @javax.annotation.Nullable java.util.function.Consumer<EvaluationMetadata> consumer,
-      @javax.annotation.Nullable EvaluationMetadata metadata) {
+      @Nullable Consumer<EvaluationMetadata> consumer,
+      @Nullable EvaluationMetadata metadata) {
     if (consumer != null && metadata != null) {
       consumer.accept(metadata);
     }
   }
 
-  @javax.annotation.Nullable
+  @Nullable
   private static EvaluationMetadata withOutcome(
-      @javax.annotation.Nullable EvaluationMetadata m, EvaluationMetadata.Outcome outcome) {
+      @Nullable EvaluationMetadata m, EvaluationMetadata.Outcome outcome) {
     return m == null
         ? null
         : new EvaluationMetadata(
@@ -304,7 +306,7 @@ public class LarkyScript {
       StarFile content,
       ModuleSet moduleSet,
       Console console,
-      java.util.function.Consumer<EvaluationMetadata> metadata)
+      Consumer<EvaluationMetadata> metadata)
       throws IOException, EvalException {
     return getStarFileWithTransitiveImports(content, moduleSet, console, metadata).getStarFile();
   }
@@ -329,7 +331,7 @@ public class LarkyScript {
       StarFile starScriptFile,
       ModuleSet moduleSet,
       Console console,
-      @javax.annotation.Nullable java.util.function.Consumer<EvaluationMetadata> metadata)
+      @Nullable Consumer<EvaluationMetadata> metadata)
       throws IOException, EvalException {
     CapturingStarFile capturingConfigFile = new CapturingStarFile(starScriptFile);
     StarFilesSupplier starFilesSupplier = new StarFilesSupplier();
@@ -346,7 +348,7 @@ public class LarkyScript {
 
   private ParsedStarFile loadStarFileInternal(StarFile content, ModuleSet moduleSet,
                                               Console console,
-                                              @javax.annotation.Nullable java.util.function.Consumer<EvaluationMetadata> metadata)
+                                              @Nullable Consumer<EvaluationMetadata> metadata)
       throws IOException, EvalException {
     Module module;
     final LarkyEvaluator evaluator = newEvaluator(moduleSet, console);

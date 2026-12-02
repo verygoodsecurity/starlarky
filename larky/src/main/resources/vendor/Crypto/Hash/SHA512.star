@@ -125,10 +125,10 @@ def SHA512Hash(data=None, truncate=None):
         return h
     self.copy = copy
 
-    def new(data=None, truncate=None):
+    def new(data=None):
         """Create a fresh SHA-512 hash object."""
 
-        return SHA512Hash(data, truncate)
+        return SHA512Hash(data, self._truncate)
     self.new = new
     return self
 
@@ -173,10 +173,4 @@ def _pbkdf2_hmac_assist(inner, outer, first_digest, iterations):
     fail("ValueError: Error %s with PBKDF2-HMAC assis for SHA512" % result)
 
 
-SHA512 = larky.struct(
-    digest_size=digest_size,
-    block_size=block_size,
-    new=new,
-    _pbkdf2_hmac_assist=_pbkdf2_hmac_assist,
-    __name__ = 'SHA512',
-)
+SHA512 = _JCrypto.Hash.hash_module("SHA512", new, _pbkdf2_hmac_assist)

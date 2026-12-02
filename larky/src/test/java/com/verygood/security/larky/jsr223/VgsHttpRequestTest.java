@@ -33,6 +33,8 @@ import net.starlark.java.eval.Mutability;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.Tuple;
 import org.junit.Test;
+import java.util.Map;
+import net.starlark.java.eval.Starlark;
 
 public class VgsHttpRequestTest {
   @Test
@@ -367,15 +369,15 @@ public class VgsHttpRequestTest {
         for (Case c : cases) {
           for (String function : List.of("set_plain", "set_added", "delete_plain", "set_property", "call_method")) {
             var error = assertThrows(c.global() + " " + function, EvalException.class,
-                () -> net.starlark.java.eval.Starlark.call(
+                () -> Starlark.call(
                     thread, module.getGlobal(function), List.of(module.getGlobal(c.global()), c.plain()),
-                    java.util.Map.of()));
+                    Map.of()));
             assertThat(error).hasMessageThat().contains("trying to mutate a frozen");
           }
           var error = assertThrows(EvalException.class,
-              () -> net.starlark.java.eval.Starlark.call(
+              () -> Starlark.call(
                   thread, module.getGlobal("change_dict"), List.of(module.getGlobal(c.global()), c.plain()),
-                  java.util.Map.of()));
+                  Map.of()));
           assertThat(error).hasMessageThat().contains("trying to mutate a frozen dict value");
         }
       }

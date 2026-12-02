@@ -23,6 +23,8 @@ import com.verygood.security.larky.parser.StarFile;
 import net.starlark.java.eval.EvalException;
 
 import javax.script.Bindings;
+import java.util.List;
+import java.util.function.Consumer;
 
 public class DefaultLarkyInterpreter {
 
@@ -86,28 +88,28 @@ public class DefaultLarkyInterpreter {
 
   /** As {@link #evaluate(StarFile, Writer)}; see {@link LarkyScript#evaluate(StarFile, ModuleSet, Console, java.util.function.Consumer)}. */
   public ParsedStarFile evaluate(
-      StarFile script, Writer writer, java.util.function.Consumer<EvaluationMetadata> metadata)
+      StarFile script, Writer writer, Consumer<EvaluationMetadata> metadata)
       throws IOException, EvalException {
     return evaluate(script, new StreamWriterConsole(writer), metadata);
   }
 
   public ParsedStarFile evaluate(
-      StarFile script, Console console, java.util.function.Consumer<EvaluationMetadata> metadata)
+      StarFile script, Console console, Consumer<EvaluationMetadata> metadata)
       throws IOException, EvalException {
     return larkyScript.evaluate(script, moduleSet, console, metadata);
   }
 
   /** Executes a host computation with the entry module still mutable. */
   public <I, O> O compute(
-      StarFile script, Writer writer, java.util.List<String> imports, I input,
-      Computation<I, O> computation, java.util.function.Consumer<EvaluationMetadata> metadata)
+      StarFile script, Writer writer, List<String> imports, I input,
+      Computation<I, O> computation, Consumer<EvaluationMetadata> metadata)
       throws IOException, EvalException, InterruptedException {
     return compute(script, new StreamWriterConsole(writer), imports, input, computation, metadata);
   }
 
   public <I, O> O compute(
-      StarFile script, Console console, java.util.List<String> imports, I input,
-      Computation<I, O> computation, java.util.function.Consumer<EvaluationMetadata> metadata)
+      StarFile script, Console console, List<String> imports, I input,
+      Computation<I, O> computation, Consumer<EvaluationMetadata> metadata)
       throws IOException, EvalException, InterruptedException {
     var evaluator = new LarkyEvaluator(larkyScript, moduleSet, console);
     try {

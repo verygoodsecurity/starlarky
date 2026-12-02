@@ -55,6 +55,10 @@ import net.starlark.java.eval.StarlarkSemantics;
 import net.starlark.java.eval.StarlarkStrings;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.Tuple;
+import com.verygood.security.larky.modules.types.LarkyIterator;
+import com.verygood.security.larky.modules.types.LarkyObject;
+import java.util.function.BiConsumer;
+import net.starlark.java.eval.StarlarkValue;
 
 /**
  * The multidicts of {@code @vendor//multidict} ({@code MultiDict}, {@code CIMultiDict} and their
@@ -226,7 +230,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
    * items attribute set on the instance replaces items(); the host then calls it instead. The
    * visitor must not change the multidict.
    */
-  public boolean visitItems(java.util.function.BiConsumer<Object, Object> visitor) {
+  public boolean visitItems(BiConsumer<Object, Object> visitor) {
     if (overridden("items")) {
       return false;
     }
@@ -451,7 +455,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
       }
       case ITER -> {
         Args.bind(fn, args, kwargs, 0);
-        return com.verygood.security.larky.modules.types.LarkyIterator.from(keys(thread), thread);
+        return LarkyIterator.from(keys(thread), thread);
       }
       case LEN -> {
         Args.bind(fn, args, kwargs, 0);
@@ -777,7 +781,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
   private static final Object MISSING = new MissingValue();
 
   /** Has no state: shared by every evaluation. */
-  private static final class MissingValue implements net.starlark.java.eval.StarlarkValue {
+  private static final class MissingValue implements StarlarkValue {
     @Override
     public void repr(Printer printer, StarlarkSemantics semantics) {
       printer.append("<missing>");
@@ -793,7 +797,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
     if (x instanceof LarkyMultiDict md) {
       return md.store.entries.size();
     }
-    if (x instanceof com.verygood.security.larky.modules.types.LarkyObject obj
+    if (x instanceof LarkyObject obj
         && obj.hasLenField()) {
       return ((StarlarkInt) obj.invoke(thread, obj.getField(PyProtocols.__LEN__),
           ImmutableList.of(), ImmutableMap.of())).toIntUnchecked();

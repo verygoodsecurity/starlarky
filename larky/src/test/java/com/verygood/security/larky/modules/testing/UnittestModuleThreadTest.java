@@ -25,6 +25,7 @@ import com.verygood.security.larky.parser.LarkyScript;
 import java.util.Map;
 import net.starlark.java.eval.EvalException;
 import org.junit.jupiter.api.Test;
+import com.verygood.security.larky.LarkySemantics;
 
 /**
  * A test case runs on the evaluation that runs the suite, not the one that built it, so a failing
@@ -42,7 +43,7 @@ public class UnittestModuleThreadTest {
                         LarkyScript.StarlarkMode.STRICT,
                         Map.of(),
                         new ModuleSupplier().modulesToVariableMap(true),
-                        com.verygood.security.larky.LarkySemantics.LARKY_SEMANTICS)
+                        LarkySemantics.LARKY_SEMANTICS)
                     .evaluate(
                         InMemMapBackedStarFile.createStarFile("main.star", script),
                         new TestingConsole()));

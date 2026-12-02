@@ -39,6 +39,12 @@ import net.starlark.java.eval.StarlarkList;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.Tuple;
 import org.junit.Test;
+import java.io.ByteArrayOutputStream;
+import java.io.PrintStream;
+import net.starlark.java.eval.Module;
+import net.starlark.java.eval.Mutability;
+import net.starlark.java.syntax.FileOptions;
+import net.starlark.java.syntax.ParserInput;
 
 /** {@link CurrentEvaluation} and {@link StarlarkInterop}. */
 public class StarlarkInteropTest {
@@ -81,7 +87,7 @@ public class StarlarkInteropTest {
         assertThrows(IllegalStateException.class, CurrentEvaluation::requireThread);
     assertThat(e).hasMessageThat().contains("no Starlark evaluation is active");
 
-    try (net.starlark.java.eval.Mutability mu = net.starlark.java.eval.Mutability.create("t")) {
+    try (Mutability mu = Mutability.create("t")) {
       StarlarkThread outer = StarlarkThread.createTransient(mu, LarkySemantics.LARKY_SEMANTICS);
       StarlarkThread inner = StarlarkThread.createTransient(mu, LarkySemantics.LARKY_SEMANTICS);
       try (CurrentEvaluation a = CurrentEvaluation.enter(outer)) {
@@ -97,7 +103,7 @@ public class StarlarkInteropTest {
 
   @Test
   public void currentEvaluationIsPerJavaThread() throws Exception {
-    try (net.starlark.java.eval.Mutability mu = net.starlark.java.eval.Mutability.create("t")) {
+    try (Mutability mu = Mutability.create("t")) {
       StarlarkThread t = StarlarkThread.createTransient(mu, LarkySemantics.LARKY_SEMANTICS);
       try (CurrentEvaluation a = CurrentEvaluation.enter(t)) {
         StarlarkThread[] seen = new StarlarkThread[] {t};
@@ -158,7 +164,7 @@ public class StarlarkInteropTest {
     // and so a list from one call cannot be changed by the host or a later call
     assertThrows(
         EvalException.class,
-        () -> host.callMethod(first, "append", net.starlark.java.eval.StarlarkInt.of(3)));
+        () -> host.callMethod(first, "append", StarlarkInt.of(3)));
   }
 
   @Test
@@ -166,9 +172,9 @@ public class StarlarkInteropTest {
     ParsedStarFile parsed = evaluate(SCRIPT, null);
     StarlarkInterop host = parsed.interop();
     Object add = parsed.getGlobalEnvironmentVariable("add", Object.class);
-    assertThat(host.call(add, net.starlark.java.eval.StarlarkInt.of(1)))
-        .isEqualTo(net.starlark.java.eval.StarlarkInt.of(11));
-    assertThat(host.str(StarlarkList.immutableOf(net.starlark.java.eval.StarlarkInt.of(1), "a"))).isEqualTo("[1, \"a\"]");
+    assertThat(host.call(add, StarlarkInt.of(1)))
+        .isEqualTo(StarlarkInt.of(11));
+    assertThat(host.str(StarlarkList.immutableOf(StarlarkInt.of(1), "a"))).isEqualTo("[1, \"a\"]");
     assertThat(host.repr("a")).isEqualTo("\"a\"");
   }
 
@@ -199,7 +205,7 @@ public class StarlarkInteropTest {
     // the files before this one used more than the limit: its thread gets a limit of 0, which
     // stops the first step (a limit of 0 is not "no limit")
     EvaluationSettings settings = EvaluationSettings.builder().stepLimit(10).build();
-    try (net.starlark.java.eval.Mutability mu = net.starlark.java.eval.Mutability.create("t")) {
+    try (Mutability mu = Mutability.create("t")) {
       StarlarkThread thread =
           StarlarkThread.createTransient(mu, LarkySemantics.LARKY_SEMANTICS);
       settings.applyTo(thread, false, 25);
@@ -209,9 +215,9 @@ public class StarlarkInteropTest {
               EvalException.class,
               () ->
                   Starlark.execFile(
-                      net.starlark.java.syntax.ParserInput.fromString("x = 1\n", "f.star"),
-                      net.starlark.java.syntax.FileOptions.DEFAULT,
-                      net.starlark.java.eval.Module.create(),
+                      ParserInput.fromString("x = 1\n", "f.star"),
+                      FileOptions.DEFAULT,
+                      Module.create(),
                       thread));
       assertThat(e).hasMessageThat().isEqualTo("Starlark computation cancelled: too many steps");
     }
@@ -348,9 +354,9 @@ public class StarlarkInteropTest {
     ParsedStarFile parsed =
         evaluate("def say(word):\n    print(word)\n    return 1\n", null, console);
     Object say = parsed.getGlobalEnvironmentVariable("say", Object.class);
-    java.io.ByteArrayOutputStream err = new java.io.ByteArrayOutputStream();
-    java.io.PrintStream saved = System.err;
-    System.setErr(new java.io.PrintStream(err, true, StandardCharsets.UTF_8));
+    ByteArrayOutputStream err = new ByteArrayOutputStream();
+    PrintStream saved = System.err;
+    System.setErr(new PrintStream(err, true, StandardCharsets.UTF_8));
     try {
       parsed.interop().withStarlarkDefaultPrintHandler().call(say, "to-stderr");
     } finally {

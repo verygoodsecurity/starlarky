@@ -661,6 +661,21 @@
       "name": "com.verygood.security.larky.modules.crypto.CryptoPublicKeyModule"
   },
   {
+      "allDeclaredMethods": true,
+      "allPublicMethods": true,
+      "name": "com.verygood.security.larky.modules.crypto.LarkyRsaKey"
+  },
+  {
+      "allDeclaredMethods": true,
+      "allPublicMethods": true,
+      "name": "com.verygood.security.larky.modules.crypto.Hash.LarkyHmac"
+  },
+  {
+      "allDeclaredMethods": true,
+      "allPublicMethods": true,
+      "name": "com.verygood.security.larky.modules.crypto.Hash.LarkyHashModule"
+  },
+  {
       "allDeclaredFields": true,
       "allDeclaredMethods": true,
       "allPublicMethods": true,

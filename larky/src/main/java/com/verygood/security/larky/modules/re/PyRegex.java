@@ -14,6 +14,7 @@ import com.verygood.security.larky.modules.re.PyRegexTranslator.Marker;
 import com.verygood.security.larky.modules.re.PyRegexTranslator.Translation;
 
 import net.starlark.java.eval.EvalException;
+import com.google.errorprone.annotations.Immutable;
 
 /**
  * A Python {@code re} pattern running on RE2.
@@ -35,7 +36,7 @@ import net.starlark.java.eval.EvalException;
  *
  * <p>All positions are UTF-16 indices, like Larky's string indices.
  */
-@com.google.errorprone.annotations.Immutable
+@Immutable
 final class PyRegex {
 
   static final int SEARCH = 0;

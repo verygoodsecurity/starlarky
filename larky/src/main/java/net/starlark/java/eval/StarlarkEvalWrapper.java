@@ -10,6 +10,7 @@ import net.starlark.java.syntax.Location;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
+import com.verygood.security.larky.runtime.EvaluationMetadata;
 
 public class StarlarkEvalWrapper {
 
@@ -174,7 +175,7 @@ public class StarlarkEvalWrapper {
     final class RuntimeEvalException extends RuntimeException {
       // what happened in the evaluation that failed; set once, by the evaluator that ran it
       @Nullable
-      private transient com.verygood.security.larky.runtime.EvaluationMetadata metadata;
+      private transient EvaluationMetadata metadata;
 
       public RuntimeEvalException(Throwable cause, @Nullable StarlarkThread thread) {
         super(createUncheckedEvalMessage(cause, thread), cause);
@@ -195,12 +196,12 @@ public class StarlarkEvalWrapper {
        * and time), or null when it was not thrown by an evaluation (a host call, say).
        */
       @Nullable
-      public com.verygood.security.larky.runtime.EvaluationMetadata metadata() {
+      public EvaluationMetadata metadata() {
         return metadata;
       }
 
       /** Records what happened in the evaluation that failed with this exception; once. */
-      public void setMetadata(com.verygood.security.larky.runtime.EvaluationMetadata metadata) {
+      public void setMetadata(EvaluationMetadata metadata) {
         if (this.metadata == null) {
           this.metadata = metadata;
         }

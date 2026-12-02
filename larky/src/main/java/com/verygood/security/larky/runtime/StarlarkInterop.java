@@ -31,6 +31,7 @@ import net.starlark.java.eval.Mutability;
 import net.starlark.java.eval.Starlark;
 import net.starlark.java.eval.StarlarkSemantics;
 import net.starlark.java.eval.StarlarkThread;
+import java.util.Objects;
 
 /**
  * Java access to Starlark values after a script finishes.
@@ -126,10 +127,10 @@ public final class StarlarkInterop {
       @Nullable ModuleProviders providers,
       @Nullable StarlarkThread.PrintHandler printHandler,
       Budget budget) {
-    this.semantics = java.util.Objects.requireNonNull(semantics, "semantics");
+    this.semantics = Objects.requireNonNull(semantics, "semantics");
     this.providers = providers;
     this.printHandler = printHandler;
-    this.budget = java.util.Objects.requireNonNull(budget, "budget");
+    this.budget = Objects.requireNonNull(budget, "budget");
   }
 
   /** Larky's default semantics, no step limit, no providers, Starlark's default print handler. */

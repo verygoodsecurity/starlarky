@@ -480,6 +480,28 @@ def ImportKeyTests_test_import_key():
     asserts.assert_that(key.e).is_equal_to(e)
 
 
+def ImportKeyTests_test_import_key_ba_mv():
+    """Verify that import_key can be used on bytearrays (pycryptodome 3.24 adds this test)"""
+    # Starlark has no memoryview; the bytearray half of the upstream test.
+    key = RSA.import_key(bytearray(rsaPublicKeyDER))
+    asserts.assert_that(key.n).is_equal_to(n)
+    asserts.assert_that(key.e).is_equal_to(e)
+    key = RSA.import_key(bytearray(RSA.construct([n, e, d, p, q, pInv]).export_key("DER")))
+    asserts.assert_that(key.d).is_equal_to(d)
+
+
+def ImportKeyTests_test_import_pkcs8_private():
+    """Import an encrypted PKCS#8 DER key (pycryptodome 3.24 adds this test)"""
+    # Upstream reads rsa2048_private_p8.der from its test vectors; this encrypts a known key the
+    # same way (PKCS#8, PBKDF2 with 3DES) and checks the import equals the PEM-imported key.
+    key_ref = RSA.import_key(rsaKeyPEM)
+    key_file = key_ref.export_key("DER", bytes("secret", encoding="utf-8"), pkcs=8)
+    key = RSA.import_key(key_file, bytes("secret", encoding="utf-8"))
+    asserts.assert_that(key).is_equal_to(key_ref)
+    asserts.assert_that(key.p).is_equal_to(key_ref.p)
+    asserts.assert_fails(lambda: RSA.import_key(key_file, bytes("wrong", encoding="utf-8")), ".*?ValueError")
+
+
 def ImportKeyTests_test_exportKey():
     key = RSA.construct([n, e, d, p, q, pInv])
     asserts.assert_that(key.export_key()).is_equal_to(key.exportKey())
@@ -854,6 +876,8 @@ def _testsuite():
     _suite.addTest(_case(ImportKeyTests_testExportKey15))
     _suite.addTest(_case(ImportKeyTests_test_import_key))
     _suite.addTest(_case(ImportKeyTests_test_exportKey))
+    _suite.addTest(_case(ImportKeyTests_test_import_key_ba_mv))
+    _suite.addTest(_case(ImportKeyTests_test_import_pkcs8_private))
     _suite.addTest(_case(ImportKeyFromX509Cert_test_x509v1))
     _suite.addTest(_case(ImportKeyFromX509Cert_test_x509v3))
     _suite.addTest(_case(TestImport_2048_test_import_openssh_public))

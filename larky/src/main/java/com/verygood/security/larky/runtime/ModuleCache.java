@@ -11,6 +11,7 @@ import javax.annotation.Nullable;
 import net.starlark.java.eval.Module;
 import net.starlark.java.eval.StarlarkSemantics;
 import net.starlark.java.syntax.FileOptions;
+import java.util.HashMap;
 
 /**
  * Process-wide cache of loaded Larky modules (stdlib, vendor, vgs): the module values themselves,
@@ -116,7 +117,7 @@ final class ModuleCache {
     if (!enabled || predeclaredNames == null) {
       return;
     }
-    Map<String, Object> captured = new java.util.HashMap<>();
+    Map<String, Object> captured = new HashMap<>();
     for (String name : predeclaredNames) {
       Object value = env.get(name);
       if (value != null) {

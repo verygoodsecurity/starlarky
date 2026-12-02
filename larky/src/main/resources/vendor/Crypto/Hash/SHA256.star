@@ -155,10 +155,4 @@ def _pbkdf2_hmac_assist(inner, outer, first_digest, iterations):
 
 
 
-SHA256 = larky.struct(
-    digest_size=digest_size,
-    block_size=block_size,
-    new=new,
-    _pbkdf2_hmac_assist=_pbkdf2_hmac_assist,
-    __name__ = 'SHA256',
-)
+SHA256 = _JCrypto.Hash.hash_module("SHA256", new, _pbkdf2_hmac_assist)

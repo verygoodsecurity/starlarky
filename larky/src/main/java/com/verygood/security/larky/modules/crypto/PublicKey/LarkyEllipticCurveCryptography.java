@@ -16,22 +16,22 @@ public class LarkyEllipticCurveCryptography implements StarlarkValue {
 
   @StarlarkMethod(name = "P256R1Curve")
   public LarkyECCurve P256R1Curve() {
-    return new LarkyECCurve(new SecP256R1Curve());
+    return new LarkyECCurve(SecP256R1Curve::new, "secp256r1");
   }
 
   @StarlarkMethod(name = "P256K1Curve")
   public LarkyECCurve P256K1Curve() {
-    return new LarkyECCurve(new SecP256K1Curve());
+    return new LarkyECCurve(SecP256K1Curve::new, "secp256k1");
   }
 
   @StarlarkMethod(name = "P384R1Curve")
   public LarkyECCurve P384R1Curve() {
-    return new LarkyECCurve(new SecP384R1Curve());
+    return new LarkyECCurve(SecP384R1Curve::new, "secp384r1");
   }
 
   @StarlarkMethod(name = "P521R1Curve")
   public LarkyECCurve P521R1Curve() {
-    return new LarkyECCurve(new SecP521R1Curve());
+    return new LarkyECCurve(SecP521R1Curve::new, "secp521r1");
   }
 
 }

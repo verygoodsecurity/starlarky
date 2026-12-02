@@ -37,6 +37,10 @@ import net.starlark.java.syntax.SyntaxError;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.VisibleForTesting;
+import com.google.common.collect.ImmutableList;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * An utility class for traversing and evaluating the config file dependency graph.
@@ -554,13 +558,13 @@ public final class LarkyEvaluator {
 
 
     // Wrapper modules for native modules, which are process-wide singletons: one wrapper each.
-    private static final java.util.concurrent.ConcurrentHashMap<java.util.List<Object>, Module>
-        NATIVE_WRAPPERS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<List<Object>, Module>
+        NATIVE_WRAPPERS = new ConcurrentHashMap<>();
 
     @NotNull
     private Module fromNativeModule(String moduleToLoad) throws IOException, InterruptedException {
-      java.util.List<Object> key =
-          java.util.Arrays.asList(
+      List<Object> key =
+          Arrays.asList(
               moduleToLoad,
               System.identityHashCode(nativeJavaModule.get(moduleToLoad)),
               nativeJavaModule.get(moduleToLoad),
@@ -590,23 +594,22 @@ public final class LarkyEvaluator {
       // To circumvent around this limitation, we create an in-memory module and just evaluate it
       // to export the methods.
       // TODO(mahmoudimus): Move this to ModuleSupplier?
-      try (Mutability mu = Mutability.create("InMemoryNativeModule")) {
-        StarlarkThread thread = StarlarkThread.createTransient(mu, evaluator.getLarkySemantics());
-        try (CurrentEvaluation ignored = CurrentEvaluation.enter(thread)) {
-          // Not Starlark.execFile, which would type-check this generated file when the
-          // semantics enable type checking (its options do not allow type syntax).
-          Starlark.execFileProgram(
-              Program.compileFile(
-                  StarlarkFile.parse(
-                      ParserInput.fromString(
-                          String.format("%1$s = _%1$s", moduleToLoad), "<builtin>"),
-                      evaluator.getStarlarkValidationOptions()),
-                  newModule),
-              newModule,
-              thread);
-        } catch (InterruptedException | EvalException | SyntaxError.Exception e) {
-          throw new StarlarkEvalWrapper.Exc.RuntimeEvalException(e, thread);
-        }
+      // This generated program only binds an existing value.
+      StarlarkThread thread =
+          StarlarkThread.createTransient(Mutability.IMMUTABLE, evaluator.getLarkySemantics());
+      try (CurrentEvaluation ignored = CurrentEvaluation.enter(thread)) {
+        // Compile directly to keep the generated file independent of script type checking.
+        Starlark.execFileProgram(
+            Program.compileFile(
+                StarlarkFile.parse(
+                    ParserInput.fromString(
+                        String.format("%1$s = _%1$s", moduleToLoad), "<builtin>"),
+                    evaluator.getStarlarkValidationOptions()),
+                newModule),
+            newModule,
+            thread);
+      } catch (InterruptedException | EvalException | SyntaxError.Exception e) {
+        throw new StarlarkEvalWrapper.Exc.RuntimeEvalException(e, thread);
       }
       return newModule;
     }
@@ -622,7 +625,7 @@ public final class LarkyEvaluator {
     return ProgramCache.getScript(
         content.cacheNamespace(),
         content.path(),
-        new String(bytes, java.nio.charset.StandardCharsets.UTF_8),
+        new String(bytes, StandardCharsets.UTF_8),
         module,
         options,
         getLarkySemantics(),
@@ -743,8 +746,8 @@ public final class LarkyEvaluator {
   // The bindings of each built-in module class. The classes are stateless (no fields), so one
   // instance per process serves every evaluation; sharing them is what lets cached modules, which
   // capture these values, be reused across evaluations (see ModuleCache).
-  private static final java.util.concurrent.ConcurrentHashMap<Class<?>, ImmutableMap<String, Object>>
-      BUILTIN_BINDINGS = new java.util.concurrent.ConcurrentHashMap<>();
+  private static final ConcurrentHashMap<Class<?>, ImmutableMap<String, Object>>
+      BUILTIN_BINDINGS = new ConcurrentHashMap<>();
 
   private static ImmutableMap<String, Object> builtinBindings(Class<?> module) {
     ImmutableMap.Builder<String, Object> envBuilder = ImmutableMap.builder();
@@ -763,9 +766,9 @@ public final class LarkyEvaluator {
 
   // The merged bindings of each set of built-in module classes (every evaluation uses the same
   // few sets), so that an evaluation only adds its own globals to them.
-  private static final java.util.concurrent.ConcurrentHashMap<
-      com.google.common.collect.ImmutableList<Class<?>>, ImmutableMap<String, Object>>
-      MERGED_BUILTIN_BINDINGS = new java.util.concurrent.ConcurrentHashMap<>();
+  private static final ConcurrentHashMap<
+      ImmutableList<Class<?>>, ImmutableMap<String, Object>>
+      MERGED_BUILTIN_BINDINGS = new ConcurrentHashMap<>();
 
   private static ImmutableMap<String, Object> mergedBuiltinBindings(
       Iterable<Class<?>> globalModules) {
@@ -782,7 +785,7 @@ public final class LarkyEvaluator {
       Map<String, Object> globals) {
     return ImmutableMap.<String, Object>builder()
         .putAll(MERGED_BUILTIN_BINDINGS.computeIfAbsent(
-            com.google.common.collect.ImmutableList.copyOf(globalModules),
+            ImmutableList.copyOf(globalModules),
             LarkyEvaluator::mergedBuiltinBindings))
         .putAll(globals)
         .buildKeepingLast();

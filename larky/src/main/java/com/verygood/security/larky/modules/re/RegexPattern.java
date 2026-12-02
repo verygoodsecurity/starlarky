@@ -26,9 +26,10 @@ import net.starlark.java.eval.StarlarkInt;
 import net.starlark.java.eval.StarlarkList;
 import net.starlark.java.eval.StarlarkValue;
 import net.starlark.java.eval.StarlarkSemantics;
+import com.google.errorprone.annotations.Immutable;
 
 // java <> larky objects
-@com.google.errorprone.annotations.Immutable
+@Immutable
 public final class RegexPattern implements StarlarkValue {
 
   @StarlarkMethod(name = "CASE_INSENSITIVE", doc = "Flag: case insensitive matching.", structField = true)

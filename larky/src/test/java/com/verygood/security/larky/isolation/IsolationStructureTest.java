@@ -345,10 +345,10 @@ public class IsolationStructureTest {
    * checked-in file (larky/src/main/config/known-immutable-types.txt). */
   @Test
   public void knownImmutableTypesMatchTheirReasons() throws Exception {
-    java.nio.file.Path larky = basedir();
+    Path larky = basedir();
     TreeSet<String> listed = new TreeSet<>();
     for (String line :
-        java.nio.file.Files.readAllLines(larky.resolve("src/main/config/known-immutable-types.txt"))) {
+        Files.readAllLines(larky.resolve("src/main/config/known-immutable-types.txt"))) {
       if (line.isBlank() || line.startsWith("#")) {
         continue;
       }
@@ -356,9 +356,9 @@ public class IsolationStructureTest {
       assertWithMessage("a reason for %s", p[0]).that(p.length == 2 && !p[1].isBlank()).isTrue();
       listed.add(p[0]);
     }
-    String pom = java.nio.file.Files.readString(larky.resolve("pom.xml"));
-    java.util.regex.Matcher m =
-        java.util.regex.Pattern.compile("-XepOpt:Immutable:KnownImmutable=([^\\s<]+)").matcher(pom);
+    String pom = Files.readString(larky.resolve("pom.xml"));
+    Matcher m =
+        Pattern.compile("-XepOpt:Immutable:KnownImmutable=([^\\s<]+)").matcher(pom);
     assertWithMessage("-XepOpt:Immutable:KnownImmutable in larky/pom.xml").that(m.find()).isTrue();
     assertThat(new TreeSet<>(List.of(m.group(1).split(",")))).isEqualTo(listed);
   }
@@ -708,7 +708,7 @@ public class IsolationStructureTest {
   // module is its larky subdirectory.
   private static Path basedir() {
     Path dir = Paths.get(System.getProperty("basedir", System.getProperty("user.dir"))).toAbsolutePath();
-    return java.nio.file.Files.isDirectory(dir.resolve("src/main/config")) ? dir : dir.resolve("larky");
+    return Files.isDirectory(dir.resolve("src/main/config")) ? dir : dir.resolve("larky");
   }
 
   private static Path codeSource(String className) throws ClassNotFoundException, URISyntaxException {

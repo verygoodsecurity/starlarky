@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.List;
 import net.starlark.java.eval.Dict;
 import net.starlark.java.eval.EvalException;
+import net.starlark.java.eval.StarlarkEvalWrapper;
 import net.starlark.java.eval.Mutability;
 import net.starlark.java.eval.Starlark;
 import net.starlark.java.eval.StarlarkCallable;
@@ -35,6 +36,8 @@ import net.starlark.java.eval.StarlarkInt;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.Tuple;
 import org.junit.Test;
+import com.verygood.security.larky.jsr223.LarkyScriptEngineFactory;
+import javax.script.ScriptEngine;
 
 /**
  * A struct created by an evaluation must not run its callbacks (property getters, {@code
@@ -76,6 +79,16 @@ public class StructThreadIsolationTest {
 
   private static Object global(ParsedStarFile parsed, String name) {
     return parsed.getGlobalEnvironmentVariable(name, Object.class);
+  }
+
+  @Test
+  public void structFactoryRejectsMethodsFromAnotherModule() {
+    var error = assertThrows(StarlarkEvalWrapper.Exc.RuntimeEvalException.class,
+        () -> StarlarkInteropTest.evaluate("""
+        load("@vendor//Crypto/Math/Numbers", "Integer")
+        factory = _mutablestruct_factory({"size": Integer(1).size_in_bytes})
+        """, null));
+    assertThat(error).hasMessageThat().contains("struct methods must be defined in the calling module");
   }
 
   @Test
@@ -157,8 +170,8 @@ public class StructThreadIsolationTest {
   public void aReusedEngineCarriesStructDictKeysIntoTheNextEval() throws Exception {
     // the engine keeps each eval's globals as bindings; the next eval converts them, which copies
     // D and so hashes its struct key (a __hash__ in Starlark) outside any evaluation
-    javax.script.ScriptEngine engine =
-        new com.verygood.security.larky.jsr223.LarkyScriptEngineFactory().getScriptEngine();
+    ScriptEngine engine =
+        new LarkyScriptEngineFactory().getScriptEngine();
     engine.eval(
         String.join(
             "\n",
