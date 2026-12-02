@@ -178,7 +178,7 @@ public class StarlarkInteropTest {
     StarlarkInterop host = parsed.interop();
     assertThat(host.semantics()).isSameInstanceAs(LarkySemantics.LARKY_SEMANTICS);
     // what the evaluation left of its limit
-    long used = parsed.getGlobalEnvironmentVariable(LarkyEvaluator.EXECUTION_STEPS, Long.class);
+    long used = parsed.metadata().executedSteps() + parsed.metadata().libraryInitSteps();
     assertThat(used).isGreaterThan(0L);
     assertThat(host.remainingSteps()).isEqualTo(2_000_000L - used);
     Object spin = parsed.getGlobalEnvironmentVariable("spin", Object.class);
@@ -192,6 +192,29 @@ public class StarlarkInteropTest {
             EvalException.class,
             () -> host.withPrintHandler((t, m) -> {}).call(add, StarlarkInt.of(1)));
     assertThat(after).hasMessageThat().contains("too many steps");
+  }
+
+  @Test
+  public void aSpentBudgetStopsTheNextFileAtItsFirstStep() throws Exception {
+    // the files before this one used more than the limit: its thread gets a limit of 0, which
+    // stops the first step (a limit of 0 is not "no limit")
+    EvaluationSettings settings = EvaluationSettings.builder().stepLimit(10).build();
+    try (net.starlark.java.eval.Mutability mu = net.starlark.java.eval.Mutability.create("t")) {
+      StarlarkThread thread =
+          StarlarkThread.createTransient(mu, LarkySemantics.LARKY_SEMANTICS);
+      settings.applyTo(thread, false, 25);
+      assertThat(thread.getMaxExecutionSteps()).isEqualTo(0L);
+      EvalException e =
+          assertThrows(
+              EvalException.class,
+              () ->
+                  Starlark.execFile(
+                      net.starlark.java.syntax.ParserInput.fromString("x = 1\n", "f.star"),
+                      net.starlark.java.syntax.FileOptions.DEFAULT,
+                      net.starlark.java.eval.Module.create(),
+                      thread));
+      assertThat(e).hasMessageThat().isEqualTo("Starlark computation cancelled: too many steps");
+    }
   }
 
   @Test
@@ -285,6 +308,23 @@ public class StarlarkInteropTest {
                 new ModuleSupplier().create(),
                 new TestingConsole());
     assertThat(out).isEqualTo("[R!]");
+  }
+
+  @Test
+  public void aFailingRunWithoutAMetadataConsumerReportsTheScriptError() {
+    Exception e =
+        assertThrows(
+            Exception.class,
+            () ->
+                new LarkyScript(LarkyScript.StarlarkMode.STRICT)
+                    .executeStarlarkWithOutputAsString(
+                        InMemMapBackedStarFile.createStarFile("main.star", "fail('boom')\n"),
+                        new ModuleSupplier().create(),
+                        new TestingConsole(),
+                        null));
+    // the script's error, not a NullPointerException from the missing consumer
+    assertThat(e).isNotInstanceOf(NullPointerException.class);
+    assertThat(e).hasMessageThat().contains("boom");
   }
 
   @Test
