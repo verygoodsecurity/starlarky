@@ -231,8 +231,10 @@ public final class LarkyEvaluator {
       lastMetadata = metadata(EvaluationMetadata.Outcome.INTERRUPTED, start);
       throw e;
     } catch (IOException | RuntimeException | Error e) {
-      // a file Larky could not read, or a Java failure: Larky's failure, not the script's
-      lastMetadata = metadata(EvaluationMetadata.Outcome.INTERNAL, start);
+      // a load the script asked for that cannot be resolved (recorded by the loader), else a file
+      // Larky could not read or a Java failure: Larky's failure, not the script's
+      lastMetadata =
+          metadata(failure != null ? failure : EvaluationMetadata.Outcome.INTERNAL, start);
       throw e;
     } finally {
       evalDepth--;
@@ -247,6 +249,13 @@ public final class LarkyEvaluator {
         System.nanoTime() - start,
         EvaluationMetadata.TREE_WALKER,
         settings);
+  }
+
+  /** Records why the evaluation failed, unless an earlier failure already did. */
+  private void recordFailure(EvaluationMetadata.Outcome outcome) {
+    if (failure == null) {
+      failure = outcome;
+    }
   }
 
   private static final String TOO_MANY_STEPS = "Starlark computation cancelled: too many steps";
@@ -343,9 +352,7 @@ public final class LarkyEvaluator {
       try (CurrentEvaluation ignored = CurrentEvaluation.enter(thread)) {
         starlarkOutput = prog.exec(module, thread);
       } catch (EvalException cause) {
-        if (failure == null) {
-          failure = failureOf(thread, cause);
-        }
+        recordFailure(failureOf(thread, cause));
         throw new StarlarkEvalWrapper.Exc.RuntimeEvalException(cause, thread);
       } finally {
         if (libraryFile) {
@@ -407,10 +414,7 @@ public final class LarkyEvaluator {
         else if (isNativeJavaModule(targetModule)) {
           loadedModule = fromNativeModule(targetModule);
         } else {
-          checkNotTestOnly(moduleToLoad, targetModule);
-          // try to load from directory...
-          ResourceContentStarFile starFile = ResourceContentStarFile.buildStarFile(moduleToLoad);
-          loadedModule = evaluator.eval(starFile).module();
+          loadedModule = evaluator.eval(libraryFile(moduleToLoad, targetModule)).module();
         }
 
       } catch (IOException | InterruptedException | EvalException e) {
@@ -422,6 +426,23 @@ public final class LarkyEvaluator {
                 this.content.path()), e);
       }
       return loadedModule;
+    }
+
+    /**
+     * The file of the Larky module {@code moduleToLoad}. A module Larky does not have, or one scripts
+     * may not load, is the script's error; failing to read one that exists is Larky's.
+     */
+    private ResourceContentStarFile libraryFile(String moduleToLoad, String targetModule)
+        throws EvalException {
+      try {
+        checkNotTestOnly(moduleToLoad, targetModule);
+        return ResourceContentStarFile.buildStarFile(moduleToLoad);
+      } catch (EvalException e) {
+        if (!(e.getCause() instanceof IOException)) {
+          evaluator.recordFailure(EvaluationMetadata.Outcome.SCRIPT_ERROR);
+        }
+        throw e;
+      }
     }
 
     /**
