@@ -3,9 +3,9 @@ package com.verygood.security.larky.jsr223;
 import com.verygood.security.larky.LarkySemantics;
 import com.verygood.security.larky.console.Console;
 import com.verygood.security.larky.modules.utils.Reporter;
-import com.verygood.security.larky.modules.vgs.ModuleProviders;
-import com.verygood.security.larky.parser.StarlarkUtil;
+import com.verygood.security.larky.runtime.EvaluationSettings;
 import com.verygood.security.larky.runtime.CurrentEvaluation;
+import com.verygood.security.larky.parser.StarlarkUtil;
 import com.verygood.security.larky.runtime.LarkyEvaluator;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -33,22 +33,6 @@ import net.starlark.java.eval.StarlarkThread;
  */
 final class LarkyCalls {
 
-  /** What a call needs besides its function and arguments. */
-  record Limits(@Nullable Long stepLimit, @Nullable Long expirationMs) {
-
-    /** The limits named by these bindings (see {@link LarkyEvaluator#STEP_LIMIT}). */
-    static Limits of(Map<String, ?> bindings) {
-      return new Limits(asLong(bindings.get(LarkyEvaluator.STEP_LIMIT)),
-          asLong(bindings.get(LarkyEvaluator.EXPIRATION_MS)));
-    }
-
-    @Nullable
-    private static Long asLong(@Nullable Object value) {
-      // the interpreter reads these from its bindings with Long.parseLong(value.toString())
-      return value == null ? null : Long.parseLong(value.toString());
-    }
-  }
-
   /** Runs a call of a function by name. */
   @FunctionalInterface
   interface Invoker {
@@ -71,39 +55,36 @@ final class LarkyCalls {
   }
 
   /** A thread like the one an evaluation's top level gets: print handler, providers, step limit and expiration. */
-  private static StarlarkThread newThread(Mutability mu, Console console, Limits limits, ModuleProviders providers) {
+  private static StarlarkThread newThread(Mutability mu, Console console, EvaluationSettings settings) {
     final StarlarkThread thread = StarlarkThread.createTransient(mu, LarkySemantics.LARKY_SEMANTICS);
     final Reporter reporter = new Reporter(console);
     thread.setThreadLocal(Reporter.class, reporter);
     thread.setPrintHandler(reporter::report);
-    providers.installOn(thread);
-    if (limits.stepLimit() != null) {
-      thread.setMaxExecutionSteps(limits.stepLimit());
-    }
-    if (limits.expirationMs() != null) {
-      thread.setExpirationMs(limits.expirationMs());
-    }
+    settings.moduleProviders().installOn(thread);
+    settings.stepLimit().ifPresent(thread::setMaxExecutionSteps);
+    settings.expirationMs().ifPresent(thread::setExpirationMs);
     return thread;
   }
 
-  /** Calls {@code function}, found without a thread, as {@link #call(Lookup, Object[], Console, Limits, ModuleProviders)}. */
-  static Object call(StarlarkCallable function, Object[] args, Console console, Limits limits,
-      ModuleProviders providers) throws ScriptException {
+  /** Calls {@code function}, found without a thread, as {@link #call(Lookup, Object[], Console, Map, EvaluationSettings)}. */
+  static Object call(StarlarkCallable function, Object[] args, Console console, Map<String, ?> bindings,
+      EvaluationSettings settings) throws ScriptException {
     try {
-      return call(thread -> function, args, console, limits, providers);
+      return call(thread -> function, args, console, bindings, settings);
     } catch (NoSuchMethodException e) {
       throw new IllegalStateException(e); // a lookup that returns its function cannot fail to find it
     }
   }
 
   /**
-   * Finds a function with {@code lookup} and calls it with {@code args}, converted to Starlark values as bindings
-   * are, on a new thread whose {@code print} goes to {@code console} and whose run gets {@code providers}, as an
-   * evaluation's does. The lookup runs on that thread, inside the same {@link CurrentEvaluation} as the call, so a
-   * property or {@code __getattr__} that supplies the function runs under the same settings and step budget.
+   * Finds a function with {@code lookup} and calls it with {@code args}, converted to Starlark values on a new thread
+   * with the host's settings and print console. The lookup runs on that thread, inside the same
+   * {@link CurrentEvaluation} as the call, so a property or {@code __getattr__} that supplies the function runs
+   * under the same settings and step budget.
    */
-  static Object call(Lookup lookup, Object[] args, Console console, Limits limits, ModuleProviders providers)
-      throws ScriptException, NoSuchMethodException {
+  static Object call(Lookup lookup, Object[] args, Console console, Map<String, ?> bindings,
+      EvaluationSettings settings) throws ScriptException, NoSuchMethodException {
+    LarkyEvaluator.refuseRetiredSettings(bindings.keySet());
     final List<Object> starlarkArgs = new ArrayList<>(args == null ? 0 : args.length);
     if (args != null) {
       for (Object arg : args) {
@@ -111,7 +92,7 @@ final class LarkyCalls {
       }
     }
     try (Mutability mu = Mutability.create("larky-call")) {
-      final StarlarkThread thread = newThread(mu, console, limits, providers);
+      final StarlarkThread thread = newThread(mu, console, settings);
       try (CurrentEvaluation ignored = CurrentEvaluation.enter(thread)) {
         final StarlarkCallable function = lookup.find(thread);
         return Starlark.call(thread, function, starlarkArgs, Map.of());
@@ -152,9 +133,9 @@ final class LarkyCalls {
   }
 
   /** Whether the Starlark value {@code thiz} has a method {@code name}, looked up as a call would. */
-  static boolean hasMethod(Object thiz, String name, Console console, Limits limits, ModuleProviders providers) {
+  static boolean hasMethod(Object thiz, String name, Console console, EvaluationSettings settings) {
     try (Mutability mu = Mutability.create("larky-lookup")) {
-      final StarlarkThread thread = newThread(mu, console, limits, providers);
+      final StarlarkThread thread = newThread(mu, console, settings);
       try (CurrentEvaluation ignored = CurrentEvaluation.enter(thread)) {
         return method(thread, thiz, name) != null;
       } catch (NoSuchMethodException | EvalException | Starlark.UncheckedEvalException
