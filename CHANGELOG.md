@@ -1,5 +1,41 @@
 # Changelog
 
+## [1.4.0](https://github.com/verygoodsecurity/starlarky/compare/v1.3.1...v1.4.0) (2026-12-02)
+
+
+### Features
+
+* account for evaluation outcomes and steps across loads ([#895](https://github.com/verygoodsecurity/starlarky/issues/895)) ([a947297](https://github.com/verygoodsecurity/starlarky/commit/a947297d0ad409dbc5301b2672e047825df8c19a))
+* expose evaluation metadata through JSR-223 ([#896](https://github.com/verygoodsecurity/starlarky/issues/896)) ([9abc88e](https://github.com/verygoodsecurity/starlarky/commit/9abc88e588a478ab3aa6a47a64be9c09b6c1f762))
+* expose evaluation steps and limits in the CLI ([#897](https://github.com/verygoodsecurity/starlarky/issues/897)) ([0c01ecb](https://github.com/verygoodsecurity/starlarky/commit/0c01ecb0575c3203116e9f99210331b45d9e7657))
+* give Java hosts typed Starlark evaluation settings ([#894](https://github.com/verygoodsecurity/starlarky/issues/894)) ([727f4f2](https://github.com/verygoodsecurity/starlarky/commit/727f4f22dca0244bc42bb4501afc7e2101672f72))
+* **larky:** scoped host computations, shared Java HTTP request code and protocol short circuits ([#904](https://github.com/verygoodsecurity/starlarky/issues/904)) ([cf79be8](https://github.com/verygoodsecurity/starlarky/commit/cf79be89df3bf29dd4b33d45499fd72621ba9357))
+* speed up native libraries and support ordered response headers ([#903](https://github.com/verygoodsecurity/starlarky/issues/903)) ([2ed9717](https://github.com/verygoodsecurity/starlarky/commit/2ed97175534b0ea76426b7570cae135bab9e8d82))
+
+
+### Bug Fixes
+
+* distinguish bundled libraries from host resource streams ([#893](https://github.com/verygoodsecurity/starlarky/issues/893)) ([adae16e](https://github.com/verygoodsecurity/starlarky/commit/adae16ea33faa30bc5b72cee6eb35253c119c3ad))
+* make compiled regex patterns safe to share ([#902](https://github.com/verygoodsecurity/starlarky/issues/902)) ([bb31907](https://github.com/verygoodsecurity/starlarky/commit/bb31907b985b5b979289b1f0d4cee6345249041b))
+* run struct and property callbacks on the current evaluation's thread; add StarlarkInterop ([#849](https://github.com/verygoodsecurity/starlarky/issues/849)) ([8392399](https://github.com/verygoodsecurity/starlarky/commit/839239964bd56962186308873fbf267c3acf630c))
+* use the executing Starlark thread at call sites ([#901](https://github.com/verygoodsecurity/starlarky/issues/901)) ([44d00ba](https://github.com/verygoodsecurity/starlarky/commit/44d00bae861d900a036d159967a2276c2dc3382e))
+
+
+### Performance Improvements
+
+* **larky:** RSA, HMAC and library-load work in Java for 1.4 ([#908](https://github.com/verygoodsecurity/starlarky/issues/908)) ([7da67e8](https://github.com/verygoodsecurity/starlarky/commit/7da67e846ba7f703b582de2bb6f1a8a730041758))
+
+
+### Miscellaneous Chores
+
+* **deps:** Lock file maintenance RL-586 ([#915](https://github.com/verygoodsecurity/starlarky/issues/915)) ([f7fcd07](https://github.com/verygoodsecurity/starlarky/commit/f7fcd074bfdfe4d5b6cd529506b3c118be64cbdc))
+* **deps:** Update GitHub Actions RL-586 ([#910](https://github.com/verygoodsecurity/starlarky/issues/910)) ([dbf66cb](https://github.com/verygoodsecurity/starlarky/commit/dbf66cb3a49c9446d05fd203352ea75898d7fbe3))
+
+
+### Continuous Integration
+
+* key the GraalVM cache by version, save it after install and retry its download ([#919](https://github.com/verygoodsecurity/starlarky/issues/919)) ([e404167](https://github.com/verygoodsecurity/starlarky/commit/e404167d1d2beb471477c55a6cedcfbc4bbd18f7))
+
 ## [1.3.1](https://github.com/verygoodsecurity/starlarky/compare/v1.3.0...v1.3.1) (2026-12-01)
 
 
