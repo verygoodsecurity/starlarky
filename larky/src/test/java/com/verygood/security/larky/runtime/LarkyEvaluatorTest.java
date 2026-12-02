@@ -60,6 +60,44 @@ public class LarkyEvaluatorTest {
    }
 
   @Test
+  public void testMissingLarkyModuleIsTheScriptsError() {
+    LarkyEvaluator evaluator =
+        new LarkyEvaluator(
+            new LarkyScript(LarkyScript.StarlarkMode.STRICT), new TestingConsole());
+
+    RuntimeException thrown =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                evaluator.eval(
+                    InMemMapBackedStarFile.createStarFile(
+                        "main.star", "load('@stdlib//does/not/exist', 'x')")));
+
+    assertThat(thrown).hasMessageThat().contains("Unable to find resource: stdlib/does/not/exist.star");
+    assertThat(evaluator.lastMetadata().outcome())
+        .isEqualTo(EvaluationMetadata.Outcome.SCRIPT_ERROR);
+  }
+
+  @Test
+  public void testTestOnlyModuleIsTheScriptsError() {
+    LarkyEvaluator evaluator =
+        new LarkyEvaluator(
+            new LarkyScript(LarkyScript.StarlarkMode.STRICT), new TestingConsole());
+
+    RuntimeException thrown =
+        assertThrows(
+            RuntimeException.class,
+            () ->
+                evaluator.eval(
+                    InMemMapBackedStarFile.createStarFile(
+                        "main.star", "load('@stdlib//unittest', 'unittest')")));
+
+    assertThat(thrown).hasMessageThat().contains("is a test-only module");
+    assertThat(evaluator.lastMetadata().outcome())
+        .isEqualTo(EvaluationMetadata.Outcome.SCRIPT_ERROR);
+  }
+
+  @Test
   public void testReadFailureOfEntryFileReplacesPreviousOutcome() throws Exception {
     LarkyEvaluator evaluator =
         new LarkyEvaluator(
