@@ -56,7 +56,8 @@ fi
 if [ ! -d "$GRAALVM_DIR" ]; then
   echo "Installing GraalVM $GRAALVM_RELEASE (Java $GRAALVM_JAVA_VERSION) in '$(pwd)'..."
   GRAALVM_ARCHIVE="graalvm.${GRAALVM_URL##*_bin.}"  # graalvm.tar.gz, or graalvm.zip on Windows
-  curl -f -o "$GRAALVM_ARCHIVE" -L "$GRAALVM_URL"
+  # The archive is large and the download host sometimes answers 5xx: retry before failing the build.
+  curl -f --retry 5 --retry-all-errors --retry-delay 10 -o "$GRAALVM_ARCHIVE" -L "$GRAALVM_URL"
   if command -v sha256sum >/dev/null; then
     echo "$GRAALVM_SHA256  $GRAALVM_ARCHIVE" | sha256sum -c -
   else

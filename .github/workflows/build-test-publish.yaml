@@ -41,14 +41,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
+      - name: GraalVM version
+        id: graalvm-version
+        # The GraalVM cache is keyed by the GraalVM install_graalvm.sh installs, not by the script's
+        # text, so an edit that keeps the version (e.g. to the download) keeps the cache.
+        run: echo "version=$(sed -n -E 's/^GRAALVM_(RELEASE|JAVA_VERSION)=//p' install_graalvm.sh | tr -d '\r' | paste -sd- -)" >> "$GITHUB_OUTPUT"
+
       - name: Cache GraalVM Home
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
         id: cache-graalvm
         with:
           path: |
             ./.graalvm
-          # No restore-keys: a GraalVM cached for another install_graalvm.sh may be for another Java.
-          key: ${{ runner.os }}-graalvm-${{ hashFiles('**/install_graalvm.sh') }}
+          # No restore-keys: a GraalVM cached for another version may be for another Java.
+          # The same key as native-binaries.yaml's Linux x64 build, so either seeds the other.
+          key: ${{ runner.os }}-${{ runner.arch }}-graalvm-${{ steps.graalvm-version.outputs.version }}
 
       - name: Cache M2 Repository
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6

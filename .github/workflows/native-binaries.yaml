@@ -107,15 +107,29 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-native-m2-
 
+      - name: GraalVM version
+        id: graalvm-version
+        # The GraalVM cache is keyed by the GraalVM install_graalvm.sh installs, not by the script's
+        # text, so an edit that keeps the version (e.g. to the download) keeps the cache.
+        run: echo "version=$(sed -n -E 's/^GRAALVM_(RELEASE|JAVA_VERSION)=//p' install_graalvm.sh | tr -d '\r' | paste -sd- -)" >> "$GITHUB_OUTPUT"
+
       - name: Restore GraalVM Home
         id: graalvm
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
         with:
           path: ./.graalvm
-          key: ${{ runner.os }}-${{ runner.arch }}-graalvm-${{ hashFiles('install_graalvm.sh') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-graalvm-${{ steps.graalvm-version.outputs.version }}
 
       - name: Install GraalVM
         run: ./install_graalvm.sh
+
+      - name: Save GraalVM Home
+        # saved as soon as it is installed, so a build that fails or is cancelled later still keeps it
+        if: ${{ github.event_name != 'pull_request' && steps.graalvm.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
+        with:
+          path: ./.graalvm
+          key: ${{ steps.graalvm.outputs.cache-primary-key }}
 
       - name: Install zlib headers
         # native-image links zlib; the x64 build gets it from zlib1g-dev in Dockerfile.maven
@@ -136,13 +150,6 @@ jobs:
         with:
           path: ~/.m2/repository
           key: ${{ steps.m2.outputs.cache-primary-key }}
-
-      - name: Save GraalVM Home
-        if: ${{ github.event_name != 'pull_request' && steps.graalvm.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
-        with:
-          path: ./.graalvm
-          key: ${{ steps.graalvm.outputs.cache-primary-key }}
 
       - name: Name and smoke-test the binary
         run: |
