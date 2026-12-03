@@ -146,16 +146,12 @@ public class LarkyEntrypoint implements Callable<Integer> {
     if (stepLimit != null) {
       settings.stepLimit(stepLimit);
     }
-    LarkyScript larkyScript =
-        new LarkyScript(
-            ModuleSupplier.CORE_MODULES,
-            StarlarkMode.STRICT,
-            Map.of(),
-            settings.build());
-
     final String output;
     try (var caller = functions == null ? null : new FunctionsCaller(functions.origin, functions.tokenFile)) {
-      final var modules = new ModuleSupplier(caller == null ? Map.of() : Map.of("functions", caller)).create();
+      final Map<String, Object> globals = caller == null ? Map.of() : Map.of("functions", caller);
+      final var modules = new ModuleSupplier(globals).create();
+      final var larkyScript = new LarkyScript(
+          ModuleSupplier.CORE_MODULES, StarlarkMode.STRICT, globals, settings.build());
       // A struct's representation can run Starlark code within this evaluation.
       output = larkyScript.executeStarlarkWithOutputAsString(
           prependMergedStarFile,
