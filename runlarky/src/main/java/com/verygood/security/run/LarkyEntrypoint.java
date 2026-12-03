@@ -3,6 +3,7 @@ package com.verygood.security.run;
 import com.google.common.base.Strings;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -74,6 +75,18 @@ public class LarkyEntrypoint implements Callable<Integer> {
       description = "Do not count initializing Larky's own modules against --step-limit")
   private boolean noChargeLibraryInit;
 
+  @CommandLine.ArgGroup(exclusive = false)
+  private FunctionsOptions functions;
+
+  static final class FunctionsOptions {
+    @CommandLine.Option(names = "--functions-origin", required = true, description = "Vault API OAuth HTTPS origin")
+    private URI origin;
+
+    @CommandLine.Option(names = "--functions-token-file", required = true,
+        description = "File containing the vault-bound OAuth bearer token")
+    private Path tokenFile;
+  }
+
   @CommandLine.Spec
   private CommandLine.Model.CommandSpec spec;
 
@@ -133,27 +146,24 @@ public class LarkyEntrypoint implements Callable<Integer> {
     if (stepLimit != null) {
       settings.stepLimit(stepLimit);
     }
-    LarkyScript larkyScript =
-        new LarkyScript(
-            ModuleSupplier.CORE_MODULES,
-            StarlarkMode.STRICT,
-            Map.of(),
-            settings.build());
-
-    // through the evaluation's StarlarkInterop: a struct's toString runs its __repr__ (Starlark code)
-    String output =
-      larkyScript
-        .executeStarlarkWithOutputAsString(
+    final String output;
+    try (var caller = functions == null ? null : new FunctionsCaller(functions.origin, functions.tokenFile)) {
+      final Map<String, Object> globals = caller == null ? Map.of() : Map.of("functions", caller);
+      final var modules = new ModuleSupplier(globals).create();
+      final var larkyScript = new LarkyScript(
+          ModuleSupplier.CORE_MODULES, StarlarkMode.STRICT, globals, settings.build());
+      // A struct's representation can run Starlark code within this evaluation.
+      output = larkyScript.executeStarlarkWithOutputAsString(
           prependMergedStarFile,
-          new ModuleSupplier().create(),
+          modules,
           console,
           metadata -> {
             if (steps) {
               err.println(describe(metadata));
               err.flush();
             }
-          }
-        );
+          });
+    }
 
     if (debug) {
       err.println(output);
