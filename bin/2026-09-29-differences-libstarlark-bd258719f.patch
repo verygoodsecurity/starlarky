@@ -15,7 +15,7 @@ index bba694c4..fc28260b 100644
  
    static {
 diff --git b/libstarlark/src/main/java/net/starlark/java/eval/Eval.java a/libstarlark/src/main/java/net/starlark/java/eval/Eval.java
-index bf7eeac3..a171a8e4 100644
+index bf7eeac3..f7d089e6 100644
 --- b/libstarlark/src/main/java/net/starlark/java/eval/Eval.java
 +++ a/libstarlark/src/main/java/net/starlark/java/eval/Eval.java
 @@ -29,6 +29,7 @@ import net.starlark.java.spelling.SpellChecker;
@@ -43,6 +43,15 @@ index bf7eeac3..a171a8e4 100644
  
      } else if (lhs instanceof ListExpression list) {
        // a, b, c = ...
+@@ -382,7 +384,7 @@ final class Eval {
+       Object object = eval(fr, dot.getObject());
+       String field = dot.getField().getName();
+       try {
+-        EvalUtils.setField(object, field, value);
++        EvalUtils.setField(fr.thread, object, field, value);
+       } catch (EvalException ex) {
+         fr.setErrorLocation(dot.getDotLocation());
+         throw ex;
 @@ -473,7 +475,7 @@ final class Eval {
          throw ex;
        }
@@ -51,6 +60,15 @@ index bf7eeac3..a171a8e4 100644
 +        EvalUtils.setIndex(fr.thread, object, key, z);
        } catch (EvalException ex) {
          fr.setErrorLocation(stmt.getOperatorLocation());
+         throw ex;
+@@ -493,7 +495,7 @@ final class Eval {
+           fr.setErrorLocation(stmt.getOperatorLocation());
+           throw ex;
+         }
+-        EvalUtils.setField(object, field, z);
++        EvalUtils.setField(fr.thread, object, field, z);
+       } catch (EvalException ex) {
+         fr.setErrorLocation(dot.getDotLocation());
          throw ex;
 @@ -571,6 +573,7 @@ final class Eval {
      if (++fr.thread.steps >= fr.thread.stepLimit) {
@@ -82,7 +100,7 @@ index bf7eeac3..a171a8e4 100644
        throws EvalException, InterruptedException {
      Object x = eval(fr, slice.getObject());
 diff --git b/libstarlark/src/main/java/net/starlark/java/eval/EvalUtils.java a/libstarlark/src/main/java/net/starlark/java/eval/EvalUtils.java
-index 1655e0a9..7c660d45 100644
+index 1655e0a9..cff0cc34 100644
 --- b/libstarlark/src/main/java/net/starlark/java/eval/EvalUtils.java
 +++ a/libstarlark/src/main/java/net/starlark/java/eval/EvalUtils.java
 @@ -13,6 +13,7 @@
@@ -111,7 +129,47 @@ index 1655e0a9..7c660d45 100644
            try {
              if (y instanceof Tuple) {
                return Starlark.formatWithList(semantics, xs, (Tuple) y);
-@@ -417,7 +422,10 @@ final class EvalUtils {
+@@ -382,24 +387,28 @@ final class EvalUtils {
+         throw new AssertionError("not a binary operator: " + op);
+     }
+ 
+-    // custom binary operator?
+-    if (x instanceof HasBinary) {
+-      Object z = ((HasBinary) x).binaryOp(op, y, true);
+-      if (z != null) {
+-        return z;
+-      }
++    Object result = customBinaryOp(starlarkThread, op, x, y, true);
++    if (result == null) {
++      result = customBinaryOp(starlarkThread, op, y, x, false);
+     }
+-    if (y instanceof HasBinary) {
+-      Object z = ((HasBinary) y).binaryOp(op, x, false);
+-      if (z != null) {
+-        return z;
+-      }
++    if (result != null) {
++      return result;
+     }
+ 
+     throw Starlark.errorf(
+         "unsupported binary operation: %s %s %s", Starlark.type(x), op, Starlark.type(y));
+   }
+ 
++  @Nullable
++  private static Object customBinaryOp(
++      StarlarkThread thread, TokenKind op, Object operand, Object other, boolean thisLeft)
++      throws EvalException {
++    if (operand instanceof HasBinary.Threaded threaded) {
++      return threaded.binaryOp(thread, op, other, thisLeft);
++    }
++    return operand instanceof HasBinary binary ? binary.binaryOp(op, other, thisLeft) : null;
++  }
++
+   // Defines the behavior of the language's ordered comparison operators (< <= => >).
+   private static int compare(Object x, Object y) throws EvalException {
+     try {
+@@ -417,7 +426,10 @@ final class EvalUtils {
        // Would exceed max length of a java String.
        throw Starlark.errorf("excessive repeat (%d * %d characters)", s.length(), n);
      } else {
@@ -123,7 +181,7 @@ index 1655e0a9..7c660d45 100644
      }
    }
  
-@@ -489,7 +497,7 @@ final class EvalUtils {
+@@ -489,7 +501,7 @@ final class EvalUtils {
     *
     * @throws EvalException if the object is not a list or dict.
     */
@@ -132,7 +190,7 @@ index 1655e0a9..7c660d45 100644
      if (object instanceof Dict) {
        @SuppressWarnings("unchecked")
        Dict<Object, Object> dict = (Dict<Object, Object>) object;
-@@ -502,10 +510,15 @@ final class EvalUtils {
+@@ -502,16 +514,24 @@ final class EvalUtils {
        index = EvalUtils.getSequenceIndex(index, list.size());
        list.setElementAt(index, value);
  
@@ -150,6 +208,53 @@ index 1655e0a9..7c660d45 100644
      }
    }
  
+   /** Updates the named field of x as if by the Starlark statement {@code x.field = value}. */
+-  static void setField(Object x, String field, Object value) throws EvalException {
+-    if (x instanceof Structure) {
++  static void setField(StarlarkThread thread, Object x, String field, Object value)
++      throws EvalException, InterruptedException {
++    if (x instanceof Structure.Threaded threaded) {
++      threaded.setField(thread, field, value); // VGS
++    } else if (x instanceof Structure) {
+       ((Structure) x).setField(field, value);
+     } else {
+       throw Starlark.errorf("cannot set .%s field of %s value", field, Starlark.type(x));
+diff --git b/libstarlark/src/main/java/net/starlark/java/eval/HasBinary.java a/libstarlark/src/main/java/net/starlark/java/eval/HasBinary.java
+index d55702f4..629fc82e 100644
+--- b/libstarlark/src/main/java/net/starlark/java/eval/HasBinary.java
++++ a/libstarlark/src/main/java/net/starlark/java/eval/HasBinary.java
+@@ -20,11 +20,10 @@ import net.starlark.java.syntax.TokenKind;
+ /**
+  * A Starlark value that supports binary operators such as {@code x+y}.
+  *
+- * <p>During evaluation of a Starlark binary operation, if none of the built-in cases match, then
+- * the left operand is queried; if it implements HasBinary, its {@link #binaryOp} method is called.
+- * If the left operand does not implement HasBinary, or declines to implement the particular
+- * operation by returning null, then the right operand is queried for HasBinary and its {@link
+- * #binaryOp} method is called. If neither operand defines the operator, evaluation fails.
++ * <p>When no built-in case handles the operation, the operands are tried left to right. For each
++ * operand, the evaluator calls {@link Threaded#binaryOp} if available, otherwise {@link #binaryOp}
++ * if implemented. A {@code null} result declines the operation. Evaluation fails if neither
++ * operand handles it.
+  *
+  * <p>Subclasses should strive for appropriate symmetries in their implementations, such as {@code x
+  * * y == y * x}.
+@@ -38,4 +37,15 @@ public interface HasBinary extends StarlarkValue {
+    */
+   @Nullable
+   Object binaryOp(TokenKind op, Object that, boolean thisLeft) throws EvalException;
++
++  /** A binary operator implementation that receives the executing Starlark thread. */
++  interface Threaded extends StarlarkValue {
++    /**
++     * Handles the operator as in {@link HasBinary#binaryOp}, using {@code thread} for the current
++     * evaluation.
++     */
++    @Nullable
++    Object binaryOp(StarlarkThread thread, TokenKind op, Object that, boolean thisLeft)
++        throws EvalException;
++  }
+ }
 diff --git b/libstarlark/src/main/java/net/starlark/java/eval/MethodLibrary.java a/libstarlark/src/main/java/net/starlark/java/eval/MethodLibrary.java
 index ec4ebbfa..3efac2fc 100644
 --- b/libstarlark/src/main/java/net/starlark/java/eval/MethodLibrary.java
@@ -314,7 +419,7 @@ index 96c45406..2a6a82d9 100644
      switch (scope) {
        case GLOBAL -> value = getGlobal(name);
 diff --git b/libstarlark/src/main/java/net/starlark/java/eval/Starlark.java a/libstarlark/src/main/java/net/starlark/java/eval/Starlark.java
-index 361556d9..f3e5f66d 100644
+index 361556d9..dfde8d86 100644
 --- b/libstarlark/src/main/java/net/starlark/java/eval/Starlark.java
 +++ a/libstarlark/src/main/java/net/starlark/java/eval/Starlark.java
 @@ -599,6 +599,9 @@ public final class Starlark {
@@ -339,6 +444,70 @@ index 361556d9..f3e5f66d 100644
        super(createUncheckedEvalMessage(cause, thread), cause);
        thread.fillInStackTrace(this);
      }
+@@ -1076,7 +1079,7 @@ public final class Starlark {
+       String name,
+       @Nullable Object defaultValue)
+       throws EvalException, InterruptedException {
+-    return getattr(mu, semantics, CallUtils.getBuiltinManager(semantics), x, name, defaultValue);
++    return getattr(null, mu, semantics, CallUtils.getBuiltinManager(semantics), x, name, defaultValue);
+   }
+ 
+   /**
+@@ -1086,6 +1089,7 @@ public final class Starlark {
+   static Object getattr(StarlarkThread thread, Object x, String name, @Nullable Object defaultValue)
+       throws EvalException, InterruptedException {
+     return getattr(
++        thread,
+         thread.mutability(),
+         thread.getSemantics(),
+         thread.getBuiltinManager(),
+@@ -1095,6 +1099,7 @@ public final class Starlark {
+   }
+ 
+   private static Object getattr(
++      @Nullable StarlarkThread thread, // VGS: for Structure.Threaded; null if the caller has none
+       Mutability mu,
+       StarlarkSemantics semantics,
+       CallUtils.BuiltinManager manager,
+@@ -1105,7 +1110,10 @@ public final class Starlark {
+     // Check if it's a user-defined struct field first. If it is, we bypass the overhead of
+     // attempting to look up a non-existent MethodDescriptor.
+     if (x instanceof Structure struct) {
+-      Object field = struct.getValue(semantics, name);
++      Object field =
++          thread != null && struct instanceof Structure.Threaded threaded
++              ? threaded.getValue(thread, name) // VGS
++              : struct.getValue(semantics, name);
+       if (field != null) {
+         return Starlark.checkValid(field);
+       }
+diff --git b/libstarlark/src/main/java/net/starlark/java/eval/StarlarkFunction.java a/libstarlark/src/main/java/net/starlark/java/eval/StarlarkFunction.java
+index e4aa37f5..d3a19d5a 100644
+--- b/libstarlark/src/main/java/net/starlark/java/eval/StarlarkFunction.java
++++ a/libstarlark/src/main/java/net/starlark/java/eval/StarlarkFunction.java
+@@ -223,6 +223,22 @@ public final class StarlarkFunction implements StarlarkCallable {
+     return (Cell) freevars.get(index);
+   }
+ 
++  /** Returns a fresh closure with a named capture bound to {@code value}, if present. */
++  public StarlarkFunction withClosureBinding(String name, Object value) {
++    Tuple captures = freevars;
++    var bindings = rfn.getFreeVars();
++    for (int i = 0; i < bindings.size(); i++) {
++      if (bindings.get(i).getName().equals(name)) {
++        Object[] cells = freevars.toArray();
++        cells[i] = new Cell(value);
++        captures = Tuple.wrap(cells);
++        break;
++      }
++    }
++    return new StarlarkFunction(rfn, typeTable, module, globalIndex, defaultValues, captures,
++        SymbolGenerator.createTransient().generate());
++  }
++
+   void export(StarlarkThread thread, String name) {
+     // Checks that thread is the one that defines the StarlarkFunction. It's possible for one
+     // StarlarkFunction to be exported in different places.
 diff --git b/libstarlark/src/main/java/net/starlark/java/eval/StarlarkInt.java a/libstarlark/src/main/java/net/starlark/java/eval/StarlarkInt.java
 index 1d067d6f..cb42c0cf 100644
 --- b/libstarlark/src/main/java/net/starlark/java/eval/StarlarkInt.java
@@ -781,6 +950,40 @@ index 1191027e..ffad3cd0 100644
      long indices = substringIndices(self, start, end);
      if (sub instanceof String) {
        return substringStartsWith(self, lo(indices), hi(indices), (String) sub);
+diff --git b/libstarlark/src/main/java/net/starlark/java/eval/Structure.java a/libstarlark/src/main/java/net/starlark/java/eval/Structure.java
+index 955f338b..e1da9ed0 100644
+--- b/libstarlark/src/main/java/net/starlark/java/eval/Structure.java
++++ a/libstarlark/src/main/java/net/starlark/java/eval/Structure.java
+@@ -101,4 +101,29 @@ public interface Structure extends StarlarkValue {
+     }
+     return Types.struct(fieldTypes.buildOrThrow());
+   }
++
++  /**
++   * VGS: a structure whose fields can run Starlark code when they are read or written (a
++   * property, a descriptor), and so need the thread of the evaluation that does it.
++   *
++   * <p>For a value that implements it, the interpreter calls these methods with its thread for
++   * {@code x.f}, {@code getattr(x, "f")} and {@code x.f = v}, in place of {@link
++   * Structure#getValue(StarlarkSemantics, String)} and {@link Structure#setField(String,
++   * Object)}. Those remain for callers that have no thread. Like {@link
++   * StarlarkIndexable.Threaded}, it leaves {@link Structure}, whose fields are plain values, as
++   * upstream has it.
++   */
++  interface Threaded extends Structure {
++
++    /**
++     * Returns the value of the field {@code name}, or null if there is none, as {@link
++     * Structure#getValue(StarlarkSemantics, String)} does.
++     */
++    @Nullable
++    Object getValue(StarlarkThread thread, String name) throws EvalException, InterruptedException;
++
++    /** Updates the field {@code name}, as {@link Structure#setField(String, Object)} does. */
++    void setField(StarlarkThread thread, String field, Object value)
++        throws EvalException, InterruptedException;
++  }
+ }
 diff --git b/libstarlark/src/main/java/net/starlark/java/eval/Tuple.java a/libstarlark/src/main/java/net/starlark/java/eval/Tuple.java
 index 2bfc4d6a..38da7df8 100644
 --- b/libstarlark/src/main/java/net/starlark/java/eval/Tuple.java
@@ -1331,6 +1534,69 @@ index 9d7c125d..e2c3fea8 100644
              "bool: ([object], /) -> bool; is a reified type",
              "getattr: (object, str, [object], /) -> Any",
              "hasattr: (object, str, /) -> bool",
+diff --git b/libstarlark/src/test/java/net/starlark/java/eval/EvalUtilsTest.java a/libstarlark/src/test/java/net/starlark/java/eval/EvalUtilsTest.java
+index 39fb6667..cff7f833 100644
+--- b/libstarlark/src/test/java/net/starlark/java/eval/EvalUtilsTest.java
++++ a/libstarlark/src/test/java/net/starlark/java/eval/EvalUtilsTest.java
+@@ -21,6 +21,7 @@ import com.google.common.collect.ImmutableList;
+ import com.google.common.collect.ImmutableMap;
+ import java.math.BigInteger;
+ import net.starlark.java.annot.StarlarkBuiltin;
++import net.starlark.java.syntax.TokenKind;
+ import org.junit.Test;
+ import org.junit.runner.RunWith;
+ import org.junit.runners.JUnit4;
+@@ -40,6 +41,50 @@ public final class EvalUtilsTest {
+   public static class MockClassB extends MockClassA {
+   }
+ 
++  @Test
++  public void threadedBinaryOperatorReceivesTheExecutingThread() throws Exception {
++    try (Mutability mu = Mutability.create("test")) {
++      StarlarkThread thread = StarlarkThread.createTransient(mu, StarlarkSemantics.DEFAULT);
++      HasBinary right = (op, other, thisLeft) -> {
++        throw new AssertionError("left operand handled the operation");
++      };
++      HasBinary.Threaded left = (actualThread, op, other, thisLeft) -> {
++        assertThat(actualThread).isSameInstanceAs(thread);
++        assertThat(op).isEqualTo(TokenKind.PLUS);
++        assertThat(other).isSameInstanceAs(right);
++        assertThat(thisLeft).isTrue();
++        return "left";
++      };
++      assertThat(EvalUtils.binaryOp(TokenKind.PLUS, left, right, thread)).isEqualTo("left");
++    }
++  }
++
++  @Test
++  public void threadedBinaryOperatorDeclineAdvancesToTheRightOperand() throws Exception {
++    class DecliningOperand implements HasBinary, HasBinary.Threaded {
++      @Override
++      public Object binaryOp(TokenKind op, Object other, boolean thisLeft) {
++        throw new AssertionError("threaded operand was already tried");
++      }
++
++      @Override
++      public Object binaryOp(StarlarkThread thread, TokenKind op, Object other, boolean thisLeft) {
++        return null;
++      }
++    }
++    DecliningOperand left = new DecliningOperand();
++    HasBinary right = (op, other, thisLeft) -> {
++      assertThat(op).isEqualTo(TokenKind.PLUS);
++      assertThat(other).isSameInstanceAs(left);
++      assertThat(thisLeft).isFalse();
++      return "right";
++    };
++    try (Mutability mu = Mutability.create("test")) {
++      StarlarkThread thread = StarlarkThread.createTransient(mu, StarlarkSemantics.DEFAULT);
++      assertThat(EvalUtils.binaryOp(TokenKind.PLUS, left, right, thread)).isEqualTo("right");
++    }
++  }
++
+   @Test
+   public void testDataTypeNames() throws Exception {
+     assertThat(Starlark.type("foo")).isEqualTo("string");
 diff --git b/libstarlark/src/test/java/net/starlark/java/eval/EvaluationTest.java a/libstarlark/src/test/java/net/starlark/java/eval/EvaluationTest.java
 index 934b3b3d..9680ad8a 100644
 --- b/libstarlark/src/test/java/net/starlark/java/eval/EvaluationTest.java
@@ -1390,6 +1656,46 @@ index 0f0d25e7..89736ce4 100644
              "hash(None)");
    }
  
+diff --git b/libstarlark/src/test/java/net/starlark/java/eval/PrinterTest.java a/libstarlark/src/test/java/net/starlark/java/eval/PrinterTest.java
+index 41ee174e..87b6f15e 100644
+--- b/libstarlark/src/test/java/net/starlark/java/eval/PrinterTest.java
++++ a/libstarlark/src/test/java/net/starlark/java/eval/PrinterTest.java
+@@ -90,8 +90,33 @@ public class PrinterTest {
+     assertThat(Starlark.reprForErrors(overlyNestedList)).isEqualTo("<overly nested list>");
+ 
+     // TODO(bazel-team): can we reproducibly detect a nesting depth over some fixed limit?
+-    assertThrows(StackOverflowError.class, () -> str(overlyNestedList));
+-    assertThrows(StackOverflowError.class, () -> Starlark.repr(overlyNestedList, DEFAULT));
++    assertStackOverflowsOnSmallStack(() -> str(overlyNestedList));
++    assertStackOverflowsOnSmallStack(() -> Starlark.repr(overlyNestedList, DEFAULT));
++  }
++
++  // VGS: the depth at which printing overflows depends on the thread's stack size and on how far the
++  // JIT has compiled the printer. On the default stack, 10,000 levels overflowed in a cold JVM but
++  // not in one warmed up by earlier tests. A small, explicit stack makes the overflow independent of
++  // both.
++  private static final long SMALL_STACK_SIZE = 256 * 1024;
++
++  private static void assertStackOverflowsOnSmallStack(Runnable r) throws InterruptedException {
++    Throwable[] thrown = new Throwable[1];
++    Thread t =
++        new Thread(
++            null,
++            () -> {
++              try {
++                r.run();
++              } catch (Throwable e) {
++                thrown[0] = e;
++              }
++            },
++            "small-stack-printer",
++            SMALL_STACK_SIZE);
++    t.start();
++    t.join();
++    assertThat(thrown[0]).isInstanceOf(StackOverflowError.class);
+   }
+ 
+   private static StarlarkList<Object> makeOverlyNestedList(Mutability mu, int depth)
 diff --git b/libstarlark/src/test/java/net/starlark/java/eval/ScriptTest.java a/libstarlark/src/test/java/net/starlark/java/eval/ScriptTest.java
 index fae385dd..1392aad7 100644
 --- b/libstarlark/src/test/java/net/starlark/java/eval/ScriptTest.java

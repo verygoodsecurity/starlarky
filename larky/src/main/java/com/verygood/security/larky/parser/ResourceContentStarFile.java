@@ -34,20 +34,27 @@ public class ResourceContentStarFile implements StarFile {
   private static final String VENDOR = "@vendor//";
   private static final String VGS = "@vgs//";
 
-  private String resourcePath;
-  private byte[] content;
+  private final String resourcePath;
+  private final byte[] content;
+  private final boolean bundledLibrary;
 
-  private ResourceContentStarFile(String resourcePath, byte[] content) {
+  private ResourceContentStarFile(String resourcePath, byte[] content, boolean bundledLibrary) {
     this.resourcePath = resourcePath;
     this.content = content;
+    this.bundledLibrary = bundledLibrary;
   }
 
+  /** Reads a UTF-8 source from {@code inputStream} and closes it. */
   public static ResourceContentStarFile buildStarFile(String resourcePath, InputStream inputStream) throws IOException {
-    return new ResourceContentStarFile(resourcePath,
-      String.join(
-        "\n",
-          CharStreams.toString(new InputStreamReader(inputStream, StandardCharsets.UTF_8)))
-        .getBytes());
+    return buildStarFile(resourcePath, inputStream, false);
+  }
+
+  private static ResourceContentStarFile buildStarFile(
+      String resourcePath, InputStream inputStream, boolean bundledLibrary) throws IOException {
+    try (InputStreamReader reader = new InputStreamReader(inputStream, StandardCharsets.UTF_8)) {
+      byte[] content = CharStreams.toString(reader).getBytes(StandardCharsets.UTF_8);
+      return new ResourceContentStarFile(resourcePath, content, bundledLibrary);
+    }
   }
 
   // Resource contents by load label. Larky's own .star resources cannot change while the class
@@ -86,7 +93,7 @@ public class ResourceContentStarFile implements StarFile {
       }
     }
     try {
-      return buildStarFile(resourceName, resourceStream);
+      return buildStarFile(resourceName, resourceStream, true);
     } catch (IOException e) {
       throw new EvalException(e);
     }
@@ -105,7 +112,7 @@ public class ResourceContentStarFile implements StarFile {
    * ResourceContentStarFileTest compares the two.
    */
   @Nullable
-  static String[] splitLabel(String label) {
+  public static String[] splitLabel(String label) {
     int n = label.length();
     for (int at = label.indexOf('@'); at >= 0; at = label.indexOf('@', at + 1)) {
       int end = at + 1;
@@ -141,6 +148,22 @@ public class ResourceContentStarFile implements StarFile {
       throw new RuntimeException("Could not find match for module: " + moduleToLoad);
     }
     return label[1]; // namespace/path <-- the path
+  }
+
+  /**
+   * The load label of a resource path made by {@link #resolveResourceName}: {@code
+   * "stdlib/re.star"} is {@code "@stdlib//re"}.
+   */
+  public static String labelOf(String resourcePath) {
+    int slash = resourcePath.indexOf('/');
+    if (slash <= 0) {
+      return resourcePath;
+    }
+    String path = resourcePath.substring(slash + 1);
+    if (path.endsWith(LarkyScript.STAR_EXTENSION)) {
+      path = path.substring(0, path.length() - LarkyScript.STAR_EXTENSION.length());
+    }
+    return "@" + resourcePath.substring(0, slash) + "//" + path;
   }
 
   public static String resolveResourceName(String moduleToLoad) {
@@ -180,7 +203,11 @@ public class ResourceContentStarFile implements StarFile {
 
   @Override
   public byte[] readContentBytes() {
-    return content;
+    return content.clone();
+  }
+
+  public final boolean isBundledLibrary() {
+    return bundledLibrary;
   }
 
   @Override

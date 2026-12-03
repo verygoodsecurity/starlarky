@@ -1,5 +1,12 @@
 package com.verygood.security.larky.modules.crypto;
 
+import net.starlark.java.eval.StarlarkThread;
+
+import com.verygood.security.larky.modules.crypto.Hash.HashAlgorithm;
+import com.verygood.security.larky.modules.crypto.Hash.LarkyHashModule;
+
+import com.verygood.security.larky.modules.crypto.Hash.LarkyHmac;
+
 import com.verygood.security.larky.modules.crypto.Hash.LarkyDigest;
 import com.verygood.security.larky.modules.crypto.Hash.LarkyGeneralDigest;
 import com.verygood.security.larky.modules.crypto.Hash.LarkyLongDigest;
@@ -32,6 +39,43 @@ import org.bouncycastle.crypto.digests.RIPEMD160Digest;
 public class CryptoHashModule implements StarlarkValue {
 
   public static final CryptoHashModule INSTANCE = new CryptoHashModule();
+
+  @StarlarkMethod(name = "hash_module", documented = false,
+      parameters = {@Param(name = "name"), @Param(name = "new"), @Param(name = "_pbkdf2_hmac_assist")},
+      useStarlarkThread = true)
+  public LarkyHashModule hashModule(String name, Object newFunction, Object pbkdf2HmacAssist,
+      StarlarkThread thread) throws EvalException {
+    HashAlgorithm algorithm;
+    try {
+      algorithm = HashAlgorithm.valueOf(name);
+    } catch (IllegalArgumentException e) {
+      throw Starlark.errorf("unknown hash algorithm %s", name);
+    }
+    return new LarkyHashModule(algorithm, newFunction, pbkdf2HmacAssist, thread.mutability());
+  }
+
+  /**
+   * Crypto.Hash.HMAC.new in Java when digestmod is one of Larky's hash modules ({@link
+   * LarkyHashModule}) and the key and message are bytes; None otherwise, for HMAC.star to compute.
+   */
+  @StarlarkMethod(name = "hmac_new", documented = false,
+      parameters = {@Param(name = "cls"), @Param(name = "key"), @Param(name = "msg"), @Param(name = "digestmod")},
+      useStarlarkThread = true)
+  public Object hmacNew(Object cls, Object key, Object msg, Object digestmod, StarlarkThread thread)
+      throws EvalException, InterruptedException {
+    if (!(digestmod instanceof LarkyHashModule module) || !(key instanceof StarlarkBytes keyBytes)) {
+      return Starlark.NONE;
+    }
+    byte[] message;
+    if (Starlark.isNullOrNone(msg)) {
+      message = new byte[0];
+    } else if (msg instanceof StarlarkBytes msgBytes) {
+      message = msgBytes.toByteArray();
+    } else {
+      return Starlark.NONE;
+    }
+    return LarkyHmac.create(cls, module.algorithm(), digestmod, keyBytes.toByteArray(), message, thread.mutability());
+  }
 
   @StarlarkMethod(name = "MD2")
   public LarkyDigest MD2() {

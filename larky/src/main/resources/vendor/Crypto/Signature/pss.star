@@ -29,10 +29,9 @@
 # ===================================================================
 # Ported from pycryptodome 3.10.0-3.10.1, pinned to 3.10.1 (339259c): lib/Crypto/Signature/pss.py. See larky/src/main/resources/VENDORED.md.
 load("@stdlib//larky", larky="larky")
+load("@stdlib//jcrypto", _JCrypto="jcrypto")
 load("@vendor//Crypto/Random", Random="Random")
 load("@vendor//Crypto/Util/number", number="number", ceil_div="ceil_div", long_to_bytes="long_to_bytes", bytes_to_long="bytes_to_long")
-load("@vendor//Crypto/Util/py3compat", bchr="bchr", bord="bord", iter_range="iter_range")
-load("@vendor//Crypto/Util/strxor", strxor="strxor")
 load("@vendor//option/result", Error="Error")
 
 
@@ -96,17 +95,12 @@ def PSS_SigScheme(key, mgfunc, saltLen, randfunc):
         else:
             sLen = self._saltLen
 
-        if self._mgfunc == None:
-            mgf = lambda x, y: MGF1(x, y, msg_hash)
-        else:
-            mgf = self._mgfunc
-
         modBits = number.size(self._key.n)
 
         # See 8.1.1 in RFC3447
         k = ceil_div(modBits, 8)  # k is length in bytes of the modulus
         # Step 1
-        em = _EMSA_PSS_ENCODE(msg_hash, modBits-1, self._randfunc, mgf, sLen)
+        em = _EMSA_PSS_ENCODE(msg_hash, modBits-1, self._randfunc, self._mgfunc, sLen)
         # Step 2a (OS2IP)
         em_int = bytes_to_long(em)
         # Step 2b (RSASP1)
@@ -140,11 +134,6 @@ def PSS_SigScheme(key, mgfunc, saltLen, randfunc):
             sLen = msg_hash.digest_size
         else:
             sLen = self._saltLen
-        if self._mgfunc:
-            mgf = self._mgfunc
-        else:
-            mgf = lambda x, y: MGF1(x, y, msg_hash)
-
         modBits = number.size(self._key.n)
 
         # See 8.1.2 in RFC3447
@@ -160,7 +149,7 @@ def PSS_SigScheme(key, mgfunc, saltLen, randfunc):
         emLen = ceil_div(modBits - 1, 8)
         em = long_to_bytes(em_int, emLen)
         # Step 3/4
-        _EMSA_PSS_VERIFY(msg_hash, em, modBits-1, mgf, sLen)
+        _EMSA_PSS_VERIFY(msg_hash, em, modBits-1, self._mgfunc or None, sLen)
     self.verify = verify
     return self
 
@@ -184,151 +173,16 @@ def MGF1(mgfSeed, maskLen, hash_gen):
     :return: the mask, as a *byte string*
     """
 
-    T = b""
-    for counter in iter_range(ceil_div(maskLen, hash_gen.digest_size)):
-        c = long_to_bytes(counter, 4)
-        hobj = hash_gen.new()
-        hobj.update(mgfSeed + c)
-        T = T + hobj.digest()
-    if not (len(T) >= maskLen):
-        fail("assert(len(T) >= maskLen) failed!")
-    return T[:maskLen]
+    return _JCrypto.PublicKey.RSA.mgf1(mgfSeed, maskLen, hash_gen)
+
 
 
 def _EMSA_PSS_ENCODE(mhash, emBits, randFunc, mgf, sLen):
-    r"""
-    Implement the ``EMSA-PSS-ENCODE`` function, as defined
-    in PKCS#1 v2.1 (RFC3447, 9.1.1).
-
-    The original ``EMSA-PSS-ENCODE`` actually accepts the message ``M``
-    as input, and hash it internally. Here, we expect that the message
-    has already been hashed instead.
-
-    :Parameters:
-      mhash : hash object
-        The hash object that holds the digest of the message being signed.
-      emBits : int
-        Maximum length of the final encoding, in bits.
-      randFunc : callable
-        An RNG function that accepts as only parameter an int, and returns
-        a string of random bytes, to be used as salt.
-      mgf : callable
-        A mask generation function that accepts two parameters: a string to
-        use as seed, and the lenth of the mask to generate, in bytes.
-      sLen : int
-        Length of the salt, in bytes.
-
-    :Return: An ``emLen`` byte long string that encodes the hash
-      (with ``emLen = \ceil(emBits/8)``).
-
-    :Raise ValueError:
-        When digest or salt length are too big.
-    """
-
-    emLen = ceil_div(emBits, 8)
-
-    # Bitmask of digits that fill up
-    lmask = 0
-    for i in iter_range(8*emLen-emBits):
-        lmask = lmask >> 1 | 0x80
-
-    # Step 1 and 2 have been already done
-    # Step 3
-    if emLen < mhash.digest_size+sLen+2:
-        return Error()
-    # Step 4
-    salt = randFunc(sLen)
-    # Step 5
-    m_prime = bchr(0)*8 + mhash.digest() + salt
-    # Step 6
-    h = mhash.new()
-    h.update(m_prime)
-    # Step 7
-    ps = bchr(0)*(emLen-sLen-mhash.digest_size-2)
-    # Step 8
-    db = ps + bchr(1) + salt
-    # Step 9
-    dbMask = mgf(h.digest(), emLen-mhash.digest_size-1)
-    # Step 10
-    maskedDB = strxor(db, dbMask)
-    # Step 11
-    maskedDB = bchr(bord(maskedDB[0]) & ~lmask) + maskedDB[1:]
-    # Step 12
-    em = maskedDB + h.digest() + bchr(0xBC)
-    return em
+    return _JCrypto.PublicKey.RSA.pss_encode(mhash, emBits, randFunc, mgf, sLen)
 
 
 def _EMSA_PSS_VERIFY(mhash, em, emBits, mgf, sLen):
-    """
-    Implement the ``EMSA-PSS-VERIFY`` function, as defined
-    in PKCS#1 v2.1 (RFC3447, 9.1.2).
-
-    ``EMSA-PSS-VERIFY`` actually accepts the message ``M`` as input,
-    and hash it internally. Here, we expect that the message has already
-    been hashed instead.
-
-    :Parameters:
-      mhash : hash object
-        The hash object that holds the digest of the message to be verified.
-      em : string
-        The signature to verify, therefore proving that the sender really
-        signed the message that was received.
-      emBits : int
-        Length of the final encoding (em), in bits.
-      mgf : callable
-        A mask generation function that accepts two parameters: a string to
-        use as seed, and the lenth of the mask to generate, in bytes.
-      sLen : int
-        Length of the salt, in bytes.
-
-    :Raise ValueError:
-        When the encoding is inconsistent, or the digest or salt lengths
-        are too big.
-    """
-
-    emLen = ceil_div(emBits, 8)
-
-    # Bitmask of digits that fill up
-    lmask = 0
-    for i in iter_range(8*emLen-emBits):
-        lmask = lmask >> 1 | 0x80
-
-    # Step 1 and 2 have been already done
-    # Step 3
-    if emLen < mhash.digest_size+sLen+2:
-        return Error("ValueError: Incorrect signature").unwrap()
-    # Step 4
-    if ord(em[-1:]) != 0xBC:
-        return Error("ValueError: Incorrect signature").unwrap()
-    # Step 5
-    maskedDB = em[:emLen-mhash.digest_size-1]
-    h = em[emLen-mhash.digest_size-1:-1]
-    # Step 6
-    if lmask & bord(em[0]):
-        return Error("ValueError: Incorrect signature").unwrap()
-    # Step 7
-    dbMask = mgf(h, emLen-mhash.digest_size-1)
-    # Step 8
-    db = strxor(maskedDB, dbMask)
-    # Step 9
-    db = bchr(bord(db[0]) & ~lmask) + db[1:]
-    # Step 10
-    if not db.startswith(bchr(0)*(emLen-mhash.digest_size-sLen-2) + bchr(1)):
-        return Error("ValueError: Incorrect signature").unwrap()
-    # Step 11
-    if sLen > 0:
-        salt = db[-sLen:]
-    else:
-        salt = b""
-    # Step 12
-    m_prime = bchr(0)*8 + mhash.digest() + salt
-    # Step 13
-    hobj = mhash.new()
-    hobj.update(m_prime)
-    hp = hobj.digest()
-    # Step 14
-    if h != hp:
-        return Error("ValueError: Incorrect signature").unwrap()
+    _JCrypto.PublicKey.RSA.pss_verify(mhash, em, emBits, mgf, sLen)
 
 
 def new(rsa_key, **kwargs):

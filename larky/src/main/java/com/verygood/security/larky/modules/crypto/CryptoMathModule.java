@@ -2,7 +2,10 @@ package com.verygood.security.larky.modules.crypto;
 
 import com.verygood.security.larky.modules.utils.ByteArrayUtil;
 import com.verygood.security.larky.modules.utils.NumOpsUtils;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import java.math.BigInteger;
+import org.bouncycastle.util.BigIntegers;
 import java.security.SecureRandom;
 import net.starlark.java.annot.Param;
 import net.starlark.java.annot.ParamType;
@@ -11,9 +14,11 @@ import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.Starlark;
 import net.starlark.java.eval.StarlarkBytes;
 import net.starlark.java.eval.StarlarkFloat;
+import net.starlark.java.eval.IntLimits;
 import net.starlark.java.eval.StarlarkInt;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.StarlarkValue;
+import net.starlark.java.eval.Tuple;
 import org.bouncycastle.crypto.CryptoServicesRegistrar;
 import org.bouncycastle.math.Primes;
 
@@ -23,6 +28,35 @@ public class CryptoMathModule implements StarlarkValue {
 
   public static final CryptoMathModule INSTANCE = new CryptoMathModule();
   private static final BigInteger MAX_LONG = BigInteger.valueOf(Long.MAX_VALUE);
+
+  @StarlarkMethod(name = "_prime_sieve", doc = "The first 10,000 primes.", structField = true)
+  public Tuple primeSieve() {
+    return PrimeSieve.VALUES;
+  }
+
+  private static final class PrimeSieve {
+    private static final Tuple VALUES = build();
+
+    private static Tuple build() {
+      // 104,729 is the 10,000th prime.
+      boolean[] composite = new boolean[104_730];
+      for (int prime = 2; prime * prime < composite.length; prime++) {
+        if (!composite[prime]) {
+          for (int multiple = prime * prime; multiple < composite.length; multiple += prime) {
+            composite[multiple] = true;
+          }
+        }
+      }
+      Object[] primes = new Object[10_000];
+      int index = 0;
+      for (int candidate = 2; candidate < composite.length; candidate++) {
+        if (!composite[candidate]) {
+          primes[index++] = StarlarkInt.of(candidate);
+        }
+      }
+      return Tuple.of(primes);
+    }
+  }
 
   @StarlarkMethod(name = "jacobi_number",
       doc = "Computes Jacobi(p,n).\n" +
@@ -144,6 +178,60 @@ public class CryptoMathModule implements StarlarkValue {
       return false;
     }
     throw Starlark.errorf("byteorder must be 'little' or 'big'");
+  }
+
+  /** The largest blocksize long_to_bytes accepts: the size of the largest int, in bytes. */
+  static final int MAX_LONG_TO_BYTES_BLOCKSIZE = IntLimits.MAX_BITS / 8;
+
+  /**
+   * Crypto.Util.number.long_to_bytes: big-endian with no leading zero bytes (a single zero byte
+   * for 0), then zeros added at the left up to a multiple of blocksize when blocksize is
+   * positive. n is an int or a value with __index__ (a Crypto.Math.Numbers.Integer).
+   */
+  @StarlarkMethod(name = "long_to_bytes", documented = false,
+      parameters = {@Param(name = "n"), @Param(name = "blocksize")}, useStarlarkThread = true)
+  public StarlarkBytes longToBytes(Object n, Object blocksize, StarlarkThread thread)
+      throws EvalException, InterruptedException {
+    BigInteger value = indexOf(n, thread, "long_to_bytes", "n");
+    if (value.signum() < 0) {
+      throw Starlark.errorf("raise ValueError(\"Values must be non-negative\")");
+    }
+    if (!(blocksize instanceof StarlarkInt)) {
+      throw Starlark.errorf("long_to_bytes(blocksize=…) expected `int`; got %s", Starlark.type(blocksize));
+    }
+    BigInteger sizeValue = ((StarlarkInt) blocksize).toBigInteger();
+    if (sizeValue.signum() < 0) {
+      throw Starlark.errorf("raise ValueError(\"Values must be non-negative\")");
+    }
+    if (sizeValue.compareTo(BigInteger.valueOf(MAX_LONG_TO_BYTES_BLOCKSIZE)) > 0) {
+      throw Starlark.errorf("long_to_bytes(blocksize=…) expected at most %d; got %s",
+          MAX_LONG_TO_BYTES_BLOCKSIZE, sizeValue);
+    }
+    int size = sizeValue.intValue();
+    byte[] minimal = value.signum() == 0 ? new byte[] {0} : BigIntegers.asUnsignedByteArray(value);
+    if (size == 0 || minimal.length % size == 0) {
+      return StarlarkBytes.immutableOf(minimal);
+    }
+    byte[] padded = new byte[(minimal.length / size + 1) * size];
+    System.arraycopy(minimal, 0, padded, padded.length - minimal.length, minimal.length);
+    return StarlarkBytes.immutableOf(padded);
+  }
+
+  /** The default of an attribute lookup, returned only when there is no such attribute. */
+  static final Object MISSING = new Object();
+
+  /** {@code n} as an int: an int, or the int that a value's __index__ returns. */
+  static BigInteger indexOf(Object n, StarlarkThread thread, String function, String parameter)
+      throws EvalException, InterruptedException {
+    if (n instanceof StarlarkInt) {
+      return ((StarlarkInt) n).toBigInteger();
+    }
+    Object index = Starlark.getattr(thread.mutability(), thread.getSemantics(), n, "__index__", MISSING);
+    if (index != MISSING
+        && Starlark.call(thread, index, ImmutableList.of(), ImmutableMap.of()) instanceof StarlarkInt result) {
+      return result.toBigInteger();
+    }
+    throw Starlark.errorf("%s(%s=…) expected `int`; got %s", function, parameter, Starlark.type(n));
   }
 
   @StarlarkMethod(name = "int_to_bytes",

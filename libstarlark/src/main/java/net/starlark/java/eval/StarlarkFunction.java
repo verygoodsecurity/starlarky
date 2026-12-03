@@ -223,6 +223,22 @@ public final class StarlarkFunction implements StarlarkCallable {
     return (Cell) freevars.get(index);
   }
 
+  /** Returns a fresh closure with a named capture bound to {@code value}, if present. */
+  public StarlarkFunction withClosureBinding(String name, Object value) {
+    Tuple captures = freevars;
+    var bindings = rfn.getFreeVars();
+    for (int i = 0; i < bindings.size(); i++) {
+      if (bindings.get(i).getName().equals(name)) {
+        Object[] cells = freevars.toArray();
+        cells[i] = new Cell(value);
+        captures = Tuple.wrap(cells);
+        break;
+      }
+    }
+    return new StarlarkFunction(rfn, typeTable, module, globalIndex, defaultValues, captures,
+        SymbolGenerator.createTransient().generate());
+  }
+
   void export(StarlarkThread thread, String name) {
     // Checks that thread is the one that defines the StarlarkFunction. It's possible for one
     // StarlarkFunction to be exported in different places.

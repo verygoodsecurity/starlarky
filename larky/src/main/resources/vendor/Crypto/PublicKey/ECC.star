@@ -29,7 +29,6 @@
 # ===================================================================
 # Ported from pycryptodome 3.10.1-3.11.0, pinned to 3.10.1 (339259c): lib/Crypto/PublicKey/ECC.py. See larky/src/main/resources/VENDORED.md.
 load("@stdlib//binascii", binascii="binascii")
-load("@stdlib//codecs", codecs="codecs")
 load("@stdlib//collections", namedtuple="namedtuple")
 load("@stdlib//larky", larky="larky")
 load("@stdlib//operator", operator="operator")
@@ -41,14 +40,12 @@ load("@vendor//Crypto/Math/Numbers", Integer="Integer")
 load("@vendor//Crypto/PublicKey", _expand_subject_public_key_info="expand_subject_public_key_info", _create_subject_public_key_info="create_subject_public_key_info", _extract_subject_public_key_info="extract_subject_public_key_info")
 load("@vendor//Crypto/PublicKey/_openssh", import_openssh_private_generic="import_openssh_private_generic", read_bytes="read_bytes", read_string="read_string", check_padding="check_padding")
 load("@vendor//Crypto/Random", get_random_bytes="get_random_bytes")
-load("@vendor//Crypto/Random/random", getrandbits="getrandbits")
 load("@vendor//Crypto/Util/asn1", DerObjectId="DerObjectId", DerOctetString="DerOctetString", DerSequence="DerSequence", DerBitString="DerBitString")
 load("@vendor//Crypto/Util/number", bytes_to_long="bytes_to_long", long_to_bytes="long_to_bytes")
 load("@vendor//Crypto/Util/py3compat", bord="bord", tobytes="tobytes", tostr="tostr", bchr="bchr", is_string="is_string")
 load("@vendor//option/result", Error="Error", Ok="Ok", Result="Result")
 
 load("@stdlib//jcrypto", _JCrypto="jcrypto")
-load("@stdlib//binascii", hexlify="hexlify", unhexlify="unhexlify")
 
 #
 # _ec_lib = load_pycryptodome_raw_lib("Crypto.PublicKey._ec_ws", """
@@ -119,10 +116,8 @@ def _init_p256k1():
                   "Koblitz secp256k1",
                   "ecdsa-sha2-1.3.132.0.10")
 
+    p256k1 = _with_generator(p256k1, "secp256k1")
     _curves.update({k: p256k1 for k in p256k1_names})
-
-
-_init_p256k1()
 
 
 p256_names = ["p256", "NIST P-256", "P-256", "prime256v1", "secp256r1",
@@ -136,22 +131,6 @@ def _init_p256():
     Gx = 0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296
     Gy = 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5
 
-    p256_modulus = long_to_bytes(p, 32)
-    p256_b = long_to_bytes(b, 32)
-    p256_order = long_to_bytes(order, 32)
-#
-#     ec_p256_context = VoidPointer()
-#     result = _ec_lib.ec_ws_new_context(ec_p256_context.address_of(),
-#                                        c_uint8_ptr(p256_modulus),
-#                                        c_uint8_ptr(p256_b),
-#                                        c_uint8_ptr(p256_order),
-#                                        c_size_t(len(p256_modulus)),
-#                                        c_ulonglong(getrandbits(64))
-#                                        )
-#     if result:
-#         return Error("ImportError: " + "Error %d initializing P-256 context" % result)
-#
-#     context = SmartPointer(ec_p256_context.get(), _ec_lib.ec_free_context)
     context = _JCrypto.PublicKey.ECC.P256R1Curve()
     p256 = _Curve(Integer(p),
                   Integer(b),
@@ -165,10 +144,8 @@ def _init_p256():
                   "NIST P-256",
                   "ecdsa-sha2-nistp256")
 
+    p256 = _with_generator(p256, "p256")
     _curves.update({k: p256 for k in p256_names})
-
-
-_init_p256()
 
 
 p384_names = ["p384", "NIST P-384", "P-384", "prime384v1", "secp384r1",
@@ -182,22 +159,6 @@ def _init_p384():
     Gx = 0xaa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760aB7
     Gy = 0x3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5F
 
-    p384_modulus = long_to_bytes(p, 48)
-    p384_b = long_to_bytes(b, 48)
-    p384_order = long_to_bytes(order, 48)
-
-    # ec_p384_context = VoidPointer()
-    # result = _ec_lib.ec_ws_new_context(ec_p384_context.address_of(),
-    #                                    c_uint8_ptr(p384_modulus),
-    #                                    c_uint8_ptr(p384_b),
-    #                                    c_uint8_ptr(p384_order),
-    #                                    c_size_t(len(p384_modulus)),
-    #                                    c_ulonglong(getrandbits(64))
-    #                                    )
-    # if result:
-    #     return Error("ImportError: " + "Error %d initializing P-384 context" % result)
-
-    # context = SmartPointer(ec_p384_context.get(), _ec_lib.ec_free_context)
     context = _JCrypto.PublicKey.ECC.P384R1Curve()
     p384 = _Curve(Integer(p),
                   Integer(b),
@@ -210,10 +171,8 @@ def _init_p384():
                   context,
                   "NIST P-384",
                   "ecdsa-sha2-nistp384")
+    p384 = _with_generator(p384, "p384")
     _curves.update({k: p384 for k in p384_names})
-
-
-_init_p384()
 
 
 p521_names = ["p521", "NIST P-521", "P-521", "prime521v1", "secp521r1",
@@ -227,23 +186,6 @@ def _init_p521():
     Gx = 0x000000c6858e06b70404e9cd9e3ecb662395b4429c648139053fb521f828af606b4d3dbaa14b5e77efe75928fe1dc127a2ffa8de3348b3c1856a429bf97e7e31c2e5bd66
     Gy = 0x0000011839296a789a3bc0045c8a5fb42c7d1bd998f54449579b446817afbd17273e662c97ee72995ef42640c550b9013fad0761353c7086a272c24088be94769fd16650
 
-    p521_modulus = long_to_bytes(p, 66)
-    p521_b = long_to_bytes(b, 66)
-    p521_order = long_to_bytes(order, 66)
-
-    # ec_p521_context = VoidPointer()
-    # result = _ec_lib.ec_ws_new_context(ec_p521_context.address_of(),
-    #                                    c_uint8_ptr(p521_modulus),
-    #                                    c_uint8_ptr(p521_b),
-    #                                    c_uint8_ptr(p521_order),
-    #                                    c_size_t(len(p521_modulus)),
-    #                                    c_ulonglong(getrandbits(64))
-    #                                    )
-    # if result:
-    #     return Error("ImportError: " + "Error %d initializing P-521 context" % result)
-    #
-    # context = SmartPointer(ec_p521_context.get(), _ec_lib.ec_free_context)
-    # context = larky.struct(__name__="TODO")
     context = _JCrypto.PublicKey.ECC.P521R1Curve()
     p521 = _Curve(Integer(p),
                   Integer(b),
@@ -257,9 +199,8 @@ def _init_p521():
                   "NIST P-521",
                   "ecdsa-sha2-nistp521")
 
+    p521 = _with_generator(p521, "p521")
     _curves.update({k: p521 for k in p521_names})
-
-_init_p521()
 
 
 def UnsupportedEccFeature(msg):
@@ -286,63 +227,67 @@ def EccPoint(x, y, curve="p256"):
 
     :ivar xy: The tuple with X- and Y- coordinates
     """
-    self = larky.mutablestruct(__name__='EccPoint', __class__=EccPoint)
+    if curve not in _curves:
+        return Error("ValueError: Unknown curve name %s" % curve).unwrap()
 
+    descriptor = _curves[curve]
+    modulus_bytes = (descriptor.modulus_bits + 7) // 8
+    xb = long_to_bytes(x, modulus_bytes)
+    yb = long_to_bytes(y, modulus_bytes)
+    if len(xb) != modulus_bytes or len(yb) != modulus_bytes:
+        return Error("ValueError: Incorrect coordinate length").unwrap()
+
+    if operator.eq(x, 0) and operator.eq(y, 0):
+        point = descriptor.context.infinity()
+    else:
+        point = descriptor.context.point(operator.index(x), operator.index(y))
+    return _wrap_point(descriptor, curve, point)
+
+
+def _wrap_point(descriptor, curve, point):
     def set(point):
         self._point = point._point
         return self
-    self.set = set
 
     def __eq__(point):
         return self._point == point._point
-
-    self.__eq__ = __eq__
 
     def __neg__():
         np = self.copy()
         np._point.negate()
         return np
-    self.__neg__ = __neg__
 
     def copy():
         """Return a copy of this point."""
         x, y = self.xy
         np = EccPoint(x, y, self._curve_name)
         return np
-    self.copy = copy
 
     def is_point_at_infinity():
         """``True`` if this is the point-at-infinity."""
         return self._point.is_infinity()
-    self.is_point_at_infinity = is_point_at_infinity
 
     def point_at_infinity():
         """Return the point-at-infinity for the curve this point is on."""
         return EccPoint(0, 0, self._curve_name)
-    self.point_at_infinity = point_at_infinity
 
     def _x():
         return self.xy[0]
-    self.x = larky.property(_x)
 
     def _y():
         return self.xy[1]
-    self.y = larky.property(_y)
 
     def _xy():
         xb, yb = self._point.as_tuple()
         return Integer(xb), Integer(yb)
-    self.xy = larky.property(_xy)
 
     def size_in_bytes():
         """Size of each coordinate, in bytes."""
         return (self.size_in_bits() + 7) // 8
-    self.size_in_bytes = size_in_bytes
 
     def size_in_bits():
         """Size of each coordinate, in bits."""
         return self._curve.modulus_bits
-    self.size_in_bits = size_in_bits
 
     def double():
         """Double this point (in-place operation).
@@ -352,20 +297,17 @@ def EccPoint(x, y, curve="p256"):
         """
         self._point.twice()
         return self
-    self.double = double
 
     def __iadd__(point):
         """Add a second point to this one"""
         self._point.add(point._point)
         return self
-    self.__iadd__ = __iadd__
 
     def __add__(point):
         """Return a new point, the addition of this one and another"""
         np = self.copy()
         np.__iadd__(point)
         return np
-    self.__add__ = __add__
 
     def __imul__(scalar):
         """Multiply this point by a scalar"""
@@ -373,62 +315,53 @@ def EccPoint(x, y, curve="p256"):
             return Error("ValueError: Scalar multiplication is only defined for non-negative integers").unwrap()
         self._point.multiply(operator.index(scalar))
         return self
-    self.__imul__ = __imul__
 
     def __mul__(scalar):
         """Return a new point, the scalar product of this one"""
         np = self.copy()
         np.__imul__(scalar)
         return np
-    self.__mul__ = __mul__
 
     def __rmul__(left_hand):
         return self.__mul__(left_hand)
-    self.__rmul__ = __rmul__
 
-    def __init__(x, y, curve):
-        if curve not in _curves:
-            return Error("ValueError: Unknown curve name %s" % curve).unwrap()
-
-        self._curve = _curves[curve]
-        self._curve_name = curve
-
-        modulus_bytes = self.size_in_bytes()
-        context = self._curve.context
-        xb = long_to_bytes(x, modulus_bytes)
-        yb = long_to_bytes(y, modulus_bytes)
-        if len(xb) != modulus_bytes or len(yb) != modulus_bytes:
-            return Error("ValueError: Incorrect coordinate length").unwrap()
-
-        if operator.eq(x, 0) and operator.eq(y, 0):
-            self._point = context.infinity()
-        else:
-            self._point = context.point(operator.index(x), operator.index(y))
-        return self
-    self = __init__(x, y, curve)
+    self = larky.mutablestruct(
+        __name__="EccPoint",
+        __class__=EccPoint,
+        set=set,
+        __eq__=__eq__,
+        __neg__=__neg__,
+        copy=copy,
+        is_point_at_infinity=is_point_at_infinity,
+        point_at_infinity=point_at_infinity,
+        x=larky.property(_x),
+        y=larky.property(_y),
+        xy=larky.property(_xy),
+        size_in_bytes=size_in_bytes,
+        size_in_bits=size_in_bits,
+        double=double,
+        __iadd__=__iadd__,
+        __add__=__add__,
+        __imul__=__imul__,
+        __mul__=__mul__,
+        __rmul__=__rmul__,
+        _curve=descriptor,
+        _curve_name=curve,
+        _point=point,
+    )
     return self
 
 
-# Last piece of initialization
-_p256k1_G = EccPoint(_curves['secp256k1'].Gx, _curves['secp256k1'].Gy, "secp256k1")
-_p256k1 = _curves['secp256k1']._replace(G=_p256k1_G)
-_curves.update({key: _p256k1 for key in p256k1_names})
-# del p256k_G, p256k, p256k_names
+def _with_generator(descriptor, curve):
+    # The wrapper allocates its native curve and base point on first use.
+    return descriptor._replace(G=_wrap_point(descriptor, curve, descriptor.context._generator()))
 
-_p256_G = EccPoint(_curves['p256'].Gx, _curves['p256'].Gy, "p256")
-_p256 = _curves['p256']._replace(G=_p256_G)
-_curves.update({key: _p256 for key in p256_names})
-# del p256_G, p256, p256_names
 
-_p384_G = EccPoint(_curves['p384'].Gx, _curves['p384'].Gy, "p384")
-_p384 = _curves['p384']._replace(G=_p384_G)
-_curves.update({key: _p384 for key in p384_names})
-# del p384_G, p384, p384_names
+_init_p256k1()
+_init_p256()
+_init_p384()
+_init_p521()
 
-_p521_G = EccPoint(_curves['p521'].Gx, _curves['p521'].Gy, "p521")
-_p521 = _curves['p521']._replace(G=_p521_G)
-_curves.update({key: _p521 for key in p521_names})
-# del p521_G, p521, p521_names
 
 def EccKey(**kwargs):
     r"""Class defining an ECC key.

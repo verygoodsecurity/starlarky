@@ -1,4 +1,4 @@
-package com.verygood.security.larky.parser;
+package com.verygood.security.larky.runtime;
 
 import com.google.common.collect.ImmutableSet;
 import java.util.List;
@@ -16,6 +16,9 @@ import net.starlark.java.syntax.NodeVisitor;
 import net.starlark.java.syntax.Program;
 import net.starlark.java.syntax.Resolver;
 import net.starlark.java.syntax.StarlarkFile;
+import com.google.common.cache.Cache;
+import com.google.common.cache.CacheBuilder;
+import java.util.Set;
 
 /**
  * Process-wide cache of compiled Larky modules (stdlib, vendor, vgs), so that each evaluation does
@@ -44,13 +47,13 @@ final class ProgramCache {
     Object exec(Module module, StarlarkThread thread) throws EvalException, InterruptedException;
 
     /** The names the file resolved as PREDECLARED (whose values its module may capture). */
-    java.util.Set<String> predeclaredNames();
+    Set<String> predeclaredNames();
 
     static Executable of(Program program) {
       return of(program, null);
     }
 
-    static Executable of(Program program, java.util.Set<String> predeclared) {
+    static Executable of(Program program, Set<String> predeclared) {
       return new Executable() {
         @Override
         public List<String> loads() {
@@ -64,7 +67,7 @@ final class ProgramCache {
         }
 
         @Override
-        public java.util.Set<String> predeclaredNames() {
+        public Set<String> predeclaredNames() {
           return predeclared;
         }
       };
@@ -130,8 +133,8 @@ final class ProgramCache {
 
   private static final int MAX_SCRIPTS = Integer.getInteger("larky.scriptCache.size", 1000);
 
-  private static final com.google.common.cache.Cache<ScriptKey, Entry> SCRIPTS =
-      com.google.common.cache.CacheBuilder.newBuilder().maximumSize(MAX_SCRIPTS).build();
+  private static final Cache<ScriptKey, Entry> SCRIPTS =
+      CacheBuilder.newBuilder().maximumSize(MAX_SCRIPTS).build();
 
   /**
    * Returns the compiled program for a script, compiling it with {@code compiler} unless a program

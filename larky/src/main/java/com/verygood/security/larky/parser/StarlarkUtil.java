@@ -196,8 +196,8 @@ public final class StarlarkUtil {
 
   /**
    * Converts a value from internal form to Starlark form. Internal form may use any
-   * subtype of {@link List} or {@link Map} for {@code list} and {@code dict} attributes, whereas
-   * Starlark uses only immutable {@link StarlarkList} and {@link Dict}.
+   * subtype of {@link List} or {@link Map}. New Starlark collections belong to the supplied
+   * mutability, or are immutable when it is null.
    *
    * <p>The conversion is similar to {@link Starlark#fromJava} for all types except
    * {@code Map<String, List<String>>}, for which fromJava does not
@@ -215,6 +215,12 @@ public final class StarlarkUtil {
    * </ol>
    */
   public static Object valueToStarlark(Object x, @Nullable Mutability mutability) throws IllegalArgumentException {
+    // A frozen Dict is already in Starlark form and cannot change: return it, as Dict.copyOf does.
+    // Copying it would hash its keys again, which runs a struct's __hash__ (Starlark code) with no
+    // evaluation active when the dict comes from an earlier evaluation (a JSR-223 binding).
+    if (x instanceof Dict && ((Dict<?, ?>) x).isImmutable()) {
+      return x;
+    }
     // Is x a non-empty string_list_dict?
     if (x instanceof Map) {
       Map<?, ?> map = (Map<?, ?>) x;
@@ -224,7 +230,7 @@ public final class StarlarkUtil {
         for (Map.Entry<?, ?> e : map.entrySet()) {
           dict.put(e.getKey(), Starlark.fromJava(e.getValue(), mutability));
         }
-        return dict.buildImmutable();
+        return mutability == null ? dict.buildImmutable() : dict.build(mutability);
       }
     }
 

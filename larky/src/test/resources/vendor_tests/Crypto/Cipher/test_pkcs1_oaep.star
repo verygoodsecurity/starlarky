@@ -33,12 +33,15 @@ load("@vendor//Crypto/Hash/SHA1", SHA1="SHA1")
 load("@vendor//Crypto/Hash/SHA224", SHA224="SHA224")
 load("@vendor//Crypto/Hash/SHA256", SHA256="SHA256")
 load("@vendor//Crypto/Hash/SHA384", SHA384="SHA384")
-load("@vendor//Crypto/Hash/SHA512", SHA384="SHA512")
+load("@vendor//Crypto/Hash/SHA512", SHA512="SHA512")
+load("@stdlib//binascii", unhexlify="unhexlify")
+load("./pkcs1_oaep_wycheproof_vectors", WYCHEPROOF_OAEP="FILES")
 load("@vendor//Crypto/st_common", a2b_hex="a2b_hex")
 load("@vendor//Crypto/Signature/pss", MGF1="MGF1")
 load("@vendor//Crypto/Util/py3compat", b="b", bchr="bchr")
 load("@vendor//asserts", asserts="asserts")
-load("@vendor//option/result", Error="Error")
+load("@vendor//option/result", Error="Error", safe="safe")
+load("@stdlib//jcrypto", "jcrypto")
 
 
 def rws(t):
@@ -399,117 +402,70 @@ def randGen_testByteArray():
     pt2 = cipher.decrypt(bytearray(ct))
     asserts.assert_that(pt).is_equal_to(pt2)
 
-#
-# def TestVectorsWycheproof___init__(wycheproof_warnings, skip_slow_tests):
-#     unittest.TestCase.__init__(self)
-#     _wycheproof_warnings = wycheproof_warnings
-#     _skip_slow_tests = skip_slow_tests
-#     _id = "None"
-#
-# def TestVectorsWycheproof_load_tests(filename):
-#
-#     def TestVectorsWycheproof_TestVectorsWycheproof_filter_rsa(group):
-#         return RSA.import_key(group['privateKeyPem'])
-#
-#     def TestVectorsWycheproof_TestVectorsWycheproof_filter_sha(group):
-#         if group['sha'] == "SHA-1":
-#             return SHA1
-#         elif group['sha'] == "SHA-224":
-#             return SHA224
-#         elif group['sha'] == "SHA-256":
-#             return SHA256
-#         elif group['sha'] == "SHA-384":
-#             return SHA384
-#         elif group['sha'] == "SHA-512":
-#             return SHA512
-#         else:
-#             return Error("ValueError: " + "Unknown sha " + group['sha'])
-#
-#     def TestVectorsWycheproof_TestVectorsWycheproof_filter_mgf(group):
-#         if group['mgfSha'] == "SHA-1":
-#             return lambda x, y: MGF1(x, y, SHA1)
-#         elif group['mgfSha'] == "SHA-224":
-#             return lambda x, y: MGF1(x, y, SHA224)
-#         elif group['mgfSha'] == "SHA-256":
-#             return lambda x, y: MGF1(x, y, SHA256)
-#         elif group['mgfSha'] == "SHA-384":
-#             return lambda x, y: MGF1(x, y, SHA384)
-#         elif group['mgfSha'] == "SHA-512":
-#             return lambda x, y: MGF1(x, y, SHA512)
-#         else:
-#             return Error("ValueError: " + "Unknown mgf/sha " + group['mgfSha'])
-#
-#     def TestVectorsWycheproof_TestVectorsWycheproof_filter_algo(group):
-#         return "%s with MGF1/%s" % (group['sha'], group['mgfSha'])
-#
-#     result = load_test_vectors_wycheproof(("Cipher", "wycheproof"),
-#                                           filename,
-#                                           "Wycheproof PKCS#1 OAEP (%s)" % filename,
-#                                           group_tag={'rsa_key': filter_rsa,
-#                                                      'hash_mod': filter_sha,
-#                                                      'mgf': filter_mgf,
-#                                                      'algo': filter_algo}
-#                                           )
-#     return result
-#
-# def TestVectorsWycheproof_setUp():
-#     tv = []
-#     tv.extend(load_tests("rsa_oaep_2048_sha1_mgf1sha1_test.json"))
-#     tv.extend(load_tests("rsa_oaep_2048_sha224_mgf1sha1_test.json"))
-#     tv.extend(load_tests("rsa_oaep_2048_sha224_mgf1sha224_test.json"))
-#     tv.extend(load_tests("rsa_oaep_2048_sha256_mgf1sha1_test.json"))
-#     tv.extend(load_tests("rsa_oaep_2048_sha256_mgf1sha256_test.json"))
-#     tv.extend(load_tests("rsa_oaep_2048_sha384_mgf1sha1_test.json"))
-#     tv.extend(load_tests("rsa_oaep_2048_sha384_mgf1sha384_test.json"))
-#     tv.extend(load_tests("rsa_oaep_2048_sha512_mgf1sha1_test.json"))
-#     tv.extend(load_tests("rsa_oaep_2048_sha512_mgf1sha512_test.json"))
-#     if not _skip_slow_tests:
-#         tv.extend(load_tests("rsa_oaep_3072_sha256_mgf1sha1_test.json"))
-#         tv.extend(load_tests("rsa_oaep_3072_sha256_mgf1sha256_test.json"))
-#         tv.extend(load_tests("rsa_oaep_3072_sha512_mgf1sha1_test.json"))
-#         tv.extend(load_tests("rsa_oaep_3072_sha512_mgf1sha512_test.json"))
-#         tv.extend(load_tests("rsa_oaep_4096_sha256_mgf1sha1_test.json"))
-#         tv.extend(load_tests("rsa_oaep_4096_sha256_mgf1sha256_test.json"))
-#         tv.extend(load_tests("rsa_oaep_4096_sha512_mgf1sha1_test.json"))
-#         tv.extend(load_tests("rsa_oaep_4096_sha512_mgf1sha512_test.json"))
-#         tv.extend(load_tests("rsa_oaep_4096_sha512_mgf1sha512_test.json"))
-#         tv.extend(load_tests("rsa_oaep_misc_test.json"))
-#
-# def TestVectorsWycheproof_shortDescription():
-#     return _id
-#
-# def TestVectorsWycheproof_warn(tv):
-#     if tv.warning and _wycheproof_warnings:
-#         load("@stdlib//warnings", warnings="warnings")
-#         warnings.warn("Wycheproof warning: %s (%s)" % (_id, tv.comment))
-#
-# def TestVectorsWycheproof_test_decrypt(tv):
-#     _id = "Wycheproof Decrypt %s Test #%s" % (tv.algo, tv.id)
-#
-#     cipher = PKCS.new(tv.rsa_key, hashAlgo=tv.hash_mod, mgfunc=tv.mgf, label=tv.label)
-#     try:
-#         pt = cipher.decrypt(tv.ct)
-#     except ValueError:
-#         assert not tv.valid
-#     else:
-#         assert tv.valid
-#         asserts.assert_that(pt).is_equal_to(tv.msg)
-#         warn(tv)
-#
-# def TestVectorsWycheproof_runTest():
-#
-#     for tv in tv:
-#         test_decrypt(tv)
-#
-#
-# def TestVectorsWycheproof_get_tests(config={}):
-#     skip_slow_tests = not config.get('slow_tests')
-#     wycheproof_warnings = config.get('wycheproof_warnings')
-#
-#     tests = []
-#     tests += list_test_cases(PKCS1_OAEP_Tests)
-#     tests += [TestVectorsWycheproof(wycheproof_warnings, skip_slow_tests)]
-#     return tests
+# TestVectorsWycheproof (rsa_oaep_*_test.json, listed in pkcs1_oaep_wycheproof_vectors.star, generated by
+# bin/gen-pycryptodome-rsa-vectors.py). Upstream's slow_tests gate is dropped: all files always run, and the
+# duplicated rsa_oaep_4096_sha512_mgf1sha512 entry upstream lists is kept. All vectors are run and all failures
+# are reported together (upstream stops at the first).
+def TestVectorsWycheproof_filter_sha(name):
+    hashes = {"SHA-1": SHA1, "SHA-224": SHA224, "SHA-256": SHA256, "SHA-384": SHA384, "SHA-512": SHA512}
+    if name not in hashes:
+        fail("ValueError: Unknown sha " + name)
+    return hashes[name]
+
+
+def TestVectorsWycheproof_filter_mgf(name):
+    mgf_hash = TestVectorsWycheproof_filter_sha(name)
+    return lambda x, y: MGF1(x, y, mgf_hash)
+
+
+def TestVectorsWycheproof_load_tests():
+    result = []
+    for filename, groups in WYCHEPROOF_OAEP:
+        for privateKeyPem, sha, mgf, mgfSha, tests in groups:
+            rsa_key = RSA.import_key(privateKeyPem)
+            hash_mod = TestVectorsWycheproof_filter_sha(sha)
+            mgf_func = TestVectorsWycheproof_filter_mgf(mgfSha)
+            algo = "%s with MGF1/%s" % (sha, mgfSha)
+            for tcId, comment, res, msg, ct, label in tests:
+                result.append((algo, tcId, comment, filename, rsa_key, hash_mod, mgf_func,
+                               res != "invalid", unhexlify(msg), unhexlify(ct), unhexlify(label)))
+    return result
+
+
+def TestVectorsWycheproof_test_decrypt(tv):
+    algo, tcId, comment, filename, rsa_key, hash_mod, mgf_func, valid, msg, ct, label = tv
+    cipher = PKCS.new(rsa_key, hashAlgo=hash_mod, mgfunc=mgf_func, label=label)
+    r = safe(cipher.decrypt)(ct)
+    if r.is_err:
+        asserts.assert_that(valid).is_false()
+    else:
+        asserts.assert_that(valid).is_true()
+        asserts.assert_that(r.unwrap()).is_equal_to(msg)
+
+
+def TestVectorsWycheproof_runTest():
+    tvs = TestVectorsWycheproof_load_tests()
+    failed = []
+    for tv in tvs:
+        r = safe(TestVectorsWycheproof_test_decrypt)(tv)
+        if r.is_err:
+            failed.append("Wycheproof Decrypt %s Test #%s (%s) [%s]: %s" % (tv[0], tv[1], tv[2], tv[3], r))
+    print("TestVectorsWycheproof: %d vectors, %d passed, %d failed" % (len(tvs), len(tvs) - len(failed), len(failed)))
+    for line in failed:
+        print("FAILED " + line)
+    asserts.assert_that(len(failed)).is_equal_to(0)
+
+
+def java_oaep_rejects_wrong_label():
+    block = jcrypto.PublicKey.RSA.oaep_encode(
+        b"message", 128, SHA256, None, b"label", lambda length: b"\x21" * length,
+    )
+    asserts.eq(jcrypto.PublicKey.RSA.oaep_decode(block, SHA256, None, b"label"), b"message")
+    asserts.assert_fails(
+        lambda: jcrypto.PublicKey.RSA.oaep_decode(block, SHA256, None, b"wrong label"),
+        ".*Incorrect decryption",
+    )
+
 
 def _testsuite():
     _suite = unittest.TestSuite()
@@ -522,6 +478,8 @@ def _testsuite():
     _suite.addTest(unittest.FunctionTestCase(randGen_testEncryptDecrypt3))
     _suite.addTest(unittest.FunctionTestCase(randGen_testEncryptDecrypt4))
     _suite.addTest(unittest.FunctionTestCase(randGen_testByteArray))
+    _suite.addTest(unittest.FunctionTestCase(java_oaep_rejects_wrong_label))
+    _suite.addTest(unittest.FunctionTestCase(TestVectorsWycheproof_runTest))
     return _suite
 
 _runner = unittest.TextTestRunner()

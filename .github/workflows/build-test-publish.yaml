@@ -41,14 +41,24 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
+      - name: GraalVM version
+        id: graalvm-version
+        # The GraalVM cache is keyed by the GraalVM install_graalvm.sh installs (its versions and the
+        # archives' checksums), not by the script's text, so an edit that keeps the archives keeps the cache.
+        run: |
+          versions=$(sed -n -E 's/^GRAALVM_(RELEASE|JAVA_VERSION)=//p' install_graalvm.sh | tr -d '\r' | paste -sd- -)
+          checksums=$(sed -n -E 's/^ *GRAALVM_SHA256=//p' install_graalvm.sh | tr -d '\r' | git hash-object --stdin)
+          echo "version=${versions}-${checksums::12}" >> "$GITHUB_OUTPUT"
+
       - name: Cache GraalVM Home
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
         id: cache-graalvm
         with:
           path: |
             ./.graalvm
-          # No restore-keys: a GraalVM cached for another install_graalvm.sh may be for another Java.
-          key: ${{ runner.os }}-graalvm-${{ hashFiles('**/install_graalvm.sh') }}
+          # No restore-keys: a GraalVM cached for another version may be for another Java.
+          # The same key as native-binaries.yaml's Linux x64 build, so either seeds the other.
+          key: ${{ runner.os }}-${{ runner.arch }}-graalvm-${{ steps.graalvm-version.outputs.version }}
 
       - name: Cache M2 Repository
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6
@@ -100,7 +110,7 @@ jobs:
         run: |
           VERSION=${TAG##*-v}  # remove everything up to and including -v
           VERSION=${VERSION#v} # remove initial v if it's just v1.2.3
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
         env:
           TAG: ${{ github.ref_name }}
 
@@ -129,35 +139,44 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7
 
+      - name: Infos
+        id: infos
+        run: |
+          VERSION=${TAG##*-v}  # remove everything up to and including -v
+          VERSION=${VERSION#v} # remove initial v if it's just v1.2.3
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          # build-and-test-python.sh builds no wheel for a pre-release such as 1.4.0-awg.5
+          if [[ "$VERSION" =~ -[[:alnum:]] ]]; then
+            echo "WHEEL=false" >> "$GITHUB_ENV"
+          else
+            echo "WHEEL=true" >> "$GITHUB_ENV"
+          fi
+        env:
+          TAG: ${{ github.ref_name }}
+
       - name: Download java target directory
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
           name: maven-target
 
       - name: Download python target directory
+        if: ${{ env.WHEEL == 'true' }}
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8
         with:
           name: python-target
 
-      - name: Infos
-        id: infos
-        run: |
-          VERSION=${TAG##*-v}  # remove everything up to and including -v
-          VERSION=${VERSION#v} # remove initial v if it's just v1.2.3
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
-        env:
-          TAG: ${{ github.ref_name }}
-
       - name: Add version to distribution
         run: |
-          mv runlarky/target/larky-linux runlarky/target/larky-${VERSION}-linux
+          mv runlarky/target/larky-linux "runlarky/target/larky-${VERSION}-linux"
 
       - name: Upload to Release
         run: |
           # Check if a release exists for this tag
           if gh release view ${{ github.ref_name }} &>/dev/null; then
             echo "Release exists, uploading artifact..."
-            gh release upload ${{ github.ref_name }} dist/pylarky-*.whl --clobber
+            if [ "$WHEEL" = true ]; then
+              gh release upload ${{ github.ref_name }} dist/pylarky-*.whl --clobber
+            fi
             gh release upload ${{ github.ref_name }} runlarky/target/larky-*-linux --clobber
           else
             echo "No release found for tag ${{ github.ref_name }}"
@@ -182,7 +201,7 @@ jobs:
           ref: ${{ inputs.tag || github.ref }}
 
       - name: Set up JDK
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78  # v6.2.0
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880  # v6.3.0
         with:
           distribution: temurin
           java-version: "21"

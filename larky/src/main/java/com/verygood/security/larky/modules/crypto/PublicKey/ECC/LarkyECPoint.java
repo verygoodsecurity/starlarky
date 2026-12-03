@@ -1,5 +1,7 @@
 package com.verygood.security.larky.modules.crypto.PublicKey.ECC;
 
+import com.google.common.base.Supplier;
+import com.google.common.base.Suppliers;
 import java.math.BigInteger;
 
 import net.starlark.java.annot.Param;
@@ -13,12 +15,24 @@ import net.starlark.java.eval.Tuple;
 
 import org.bouncycastle.math.ec.ECCurve;
 import org.bouncycastle.math.ec.ECPoint;
+import org.jetbrains.annotations.Nullable;
 
 public class LarkyECPoint implements StarlarkValue {
-  private ECPoint point;
+  @Nullable private ECPoint point;
+  @Nullable private final Supplier<ECPoint> initialPoint;
 
   private LarkyECPoint(ECPoint point) {
     this.point = point;
+    this.initialPoint = null;
+  }
+
+  LarkyECPoint(Supplier<ECPoint> initialPoint) {
+    this.initialPoint = Suppliers.memoize(initialPoint);
+  }
+
+  private ECPoint point() {
+    ECPoint current = point;
+    return current != null ? current : initialPoint.get();
   }
 
   public static LarkyECPoint create(ECCurve curve, BigInteger x, BigInteger y) throws EvalException {
@@ -35,13 +49,13 @@ public class LarkyECPoint implements StarlarkValue {
 
   @StarlarkMethod(name = "negate")
   public LarkyECPoint negate() {
-    this.point = this.point.normalize().negate();
+    this.point = point().normalize().negate();
     return this;
   }
 
   @StarlarkMethod(name = "is_infinity")
   public boolean isInfinity() {
-    return this.point.isInfinity();
+    return point().isInfinity();
   }
 
   @StarlarkMethod(name = "as_tuple")
@@ -53,44 +67,46 @@ public class LarkyECPoint implements StarlarkValue {
      Really, this should probably be in the ECCPoint class itself instead
      of here.
     */
-    if (this.point.isInfinity()) {
+    ECPoint current = point();
+    if (current.isInfinity()) {
       return Tuple.of(StarlarkInt.of(0), StarlarkInt.of(0));
     }
     return Tuple.of(
-      StarlarkInt.of(this.point.getXCoord().toBigInteger()),
-      StarlarkInt.of(this.point.getYCoord().toBigInteger())
+      StarlarkInt.of(current.getXCoord().toBigInteger()),
+      StarlarkInt.of(current.getYCoord().toBigInteger())
     );
   }
 
   @StarlarkMethod(name = "twice")
   public LarkyECPoint twice() {
-    this.point = this.point.twice().normalize();
+    this.point = point().twice().normalize();
     return this;
   }
 
   @StarlarkMethod(name = "add", parameters = {@Param(name = "point", allowedTypes = {@ParamType(type = LarkyECPoint.class)})})
   public LarkyECPoint add(LarkyECPoint other) throws EvalException {
-    if (!(this.point.getCurve().equals(other.point.getCurve()))) {
+    ECPoint current = point();
+    ECPoint addend = other.point();
+    if (!current.getCurve().equals(addend.getCurve())) {
       throw Starlark.errorf("ValueError: EC points are not on the same curve");
     }
-    this.point = this.point.add(other.point).normalize();
+    this.point = current.add(addend).normalize();
     return this;
   }
 
   @StarlarkMethod(name = "multiply", parameters = {@Param(name = "point", allowedTypes = {@ParamType(type = StarlarkInt.class)})})
   public LarkyECPoint multiply(StarlarkInt scale) {
-    this.point = this.point.multiply(scale.toBigInteger()).normalize();
+    this.point = point().multiply(scale.toBigInteger()).normalize();
     return this;
   }
 
   @Override
   public boolean equals(final Object that) {
-    return that instanceof LarkyECPoint
-             && this.point.equals(((LarkyECPoint) that).point);
+    return that instanceof LarkyECPoint other && point().equals(other.point());
   }
 
   @Override
   public int hashCode() {
-    return this.point.normalize().hashCode();
+    return point().normalize().hashCode();
   }
 }

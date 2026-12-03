@@ -15,187 +15,183 @@ _OID_NAMES = {}
 
 
 def ObjectIdentifier(dotted_string):
-    self = larky.mutablestruct(__name__='ObjectIdentifier', __class__=ObjectIdentifier)
-    def __init__(dotted_string):
-        self._dotted_string = dotted_string
+    _validate_oid(dotted_string)
+    return _from_validated_oid(dotted_string)
 
-        nodes = self._dotted_string.split(".")
-        intnodes = []
 
-        # There must be at least 2 nodes, the first node must be 0..2, and
-        # if less than 2, the second node cannot have a value outside the
-        # range 0..39.  All nodes must be integers.
-        for node in nodes:
-            node_value = (Result.Ok(node)
-                          .map(lambda x: int(x, 10))
-                          .unwrap_or("ValueError: " + "Malformed OID: %s (non-integer nodes)" % (self._dotted_string)))
-            if node_value < 0:
-                return Error("ValueError: " + "Malformed OID: %s (negative-integer nodes)" % (self._dotted_string)
-                ).unwrap()
-            intnodes.append(node_value)
+def _validate_oid(dotted_string):
+    nodes = dotted_string.split(".")
+    intnodes = []
 
-        if len(nodes) < 2:
-            return Error("ValueError: " + "Malformed OID: %s (insufficient number of nodes)"
-                % (self._dotted_string)
+    # There must be at least 2 nodes, the first node must be 0..2, and
+    # if less than 2, the second node cannot have a value outside the
+    # range 0..39.  All nodes must be integers.
+    for node in nodes:
+        node_value = (Result.Ok(node)
+                      .map(lambda x: int(x, 10))
+                      .unwrap_or("ValueError: " + "Malformed OID: %s (non-integer nodes)" % (dotted_string)))
+        if node_value < 0:
+            return Error("ValueError: " + "Malformed OID: %s (negative-integer nodes)" % (dotted_string)
             ).unwrap()
+        intnodes.append(node_value)
 
-        if intnodes[0] > 2:
-            return Error("ValueError: " + "Malformed OID: %s (first node outside valid range)"
-                % (self._dotted_string)
-            ).unwrap()
+    if len(nodes) < 2:
+        return Error("ValueError: " + "Malformed OID: %s (insufficient number of nodes)"
+            % (dotted_string)
+        ).unwrap()
 
-        if intnodes[0] < 2 and intnodes[1] >= 40:
-            return Error("ValueError: " + "Malformed OID: %s (second node outside valid range)"
-                % (self._dotted_string)
-            ).unwrap()
-        return self
-    self = __init__(dotted_string)
+    if intnodes[0] > 2:
+        return Error("ValueError: " + "Malformed OID: %s (first node outside valid range)"
+            % (dotted_string)
+        ).unwrap()
 
+    if intnodes[0] < 2 and intnodes[1] >= 40:
+        return Error("ValueError: " + "Malformed OID: %s (second node outside valid range)"
+            % (dotted_string)
+        ).unwrap()
+
+
+# The shipped literals below are checked through ObjectIdentifier by OidConstantsTest.
+# Their values are still constructed in the current evaluation.
+def _from_validated_oid(dotted):
     def __eq__(other):
         if not types.is_instance(other, ObjectIdentifier):
             return NotImplemented
-
-        # `self` is the mutable struct, which lacks the `dotted_string`
-        # property; the returned (hashable) struct carries `_dotted_string`.
-        return self._dotted_string == other._dotted_string
-    self.__eq__ = __eq__
+        return dotted == other._dotted_string
 
     def __ne__(other):
-        return not self.__eq__(other)
-    self.__ne__ = __ne__
-
-    def __repr__():
-        return "<ObjectIdentifier(oid={}, name={})>".format(
-            self.dotted_string, self._name
-        )
-    self.__repr__ = __repr__
+        return not __eq__(other)
 
     def __hash__():
-        return hash(self._dotted_string)
-    self.__hash__ = __hash__
-
-    self._hashable = None
+        return hash(dotted)
 
     def _name():
-        return _OID_NAMES.get(self._hashable, "Unknown OID")
+        return _OID_NAMES.get(identifier, "Unknown OID")
 
     def dotted_string():
-        return self._dotted_string
+        return dotted
 
-    # hashable
-    self._hashable = larky.struct(
-        _name=larky.property(_name),
+    def __repr__():
+        return "<ObjectIdentifier(oid={}, name={})>".format(dotted, _name())
+
+    identifier = larky.struct(
+        __name__='ObjectIdentifier',
+        __class__=ObjectIdentifier,
+        __eq__=__eq__,
+        __ne__=__ne__,
+        __hash__=__hash__,
+        __repr__=__repr__,
+        _dotted_string=dotted,
         dotted_string=larky.property(dotted_string),
-        **self.__dict__
+        _name=larky.property(_name),
+        _hashable=None,
     )
-    return self._hashable
-    # self._name = larky.property(_name)
-    # self.dotted_string = larky.property(dotted_string)
+    return identifier
 
 
 ExtensionOID = larky.struct(
     __name__='ExtensionOID',
-    SUBJECT_DIRECTORY_ATTRIBUTES = ObjectIdentifier("2.5.29.9"),
-    SUBJECT_KEY_IDENTIFIER = ObjectIdentifier("2.5.29.14"),
-    KEY_USAGE = ObjectIdentifier("2.5.29.15"),
-    SUBJECT_ALTERNATIVE_NAME = ObjectIdentifier("2.5.29.17"),
-    ISSUER_ALTERNATIVE_NAME = ObjectIdentifier("2.5.29.18"),
-    BASIC_CONSTRAINTS = ObjectIdentifier("2.5.29.19"),
-    NAME_CONSTRAINTS = ObjectIdentifier("2.5.29.30"),
-    CRL_DISTRIBUTION_POINTS = ObjectIdentifier("2.5.29.31"),
-    CERTIFICATE_POLICIES = ObjectIdentifier("2.5.29.32"),
-    POLICY_MAPPINGS = ObjectIdentifier("2.5.29.33"),
-    AUTHORITY_KEY_IDENTIFIER = ObjectIdentifier("2.5.29.35"),
-    POLICY_CONSTRAINTS = ObjectIdentifier("2.5.29.36"),
-    EXTENDED_KEY_USAGE = ObjectIdentifier("2.5.29.37"),
-    FRESHEST_CRL = ObjectIdentifier("2.5.29.46"),
-    INHIBIT_ANY_POLICY = ObjectIdentifier("2.5.29.54"),
-    ISSUING_DISTRIBUTION_POINT = ObjectIdentifier("2.5.29.28"),
-    AUTHORITY_INFORMATION_ACCESS = ObjectIdentifier("1.3.6.1.5.5.7.1.1"),
-    SUBJECT_INFORMATION_ACCESS = ObjectIdentifier("1.3.6.1.5.5.7.1.11"),
-    OCSP_NO_CHECK = ObjectIdentifier("1.3.6.1.5.5.7.48.1.5"),
-    TLS_FEATURE = ObjectIdentifier("1.3.6.1.5.5.7.1.24"),
-    CRL_NUMBER = ObjectIdentifier("2.5.29.20"),
-    DELTA_CRL_INDICATOR = ObjectIdentifier("2.5.29.27"),
-    PRECERT_SIGNED_CERTIFICATE_TIMESTAMPS = ObjectIdentifier(
+    SUBJECT_DIRECTORY_ATTRIBUTES = _from_validated_oid("2.5.29.9"),
+    SUBJECT_KEY_IDENTIFIER = _from_validated_oid("2.5.29.14"),
+    KEY_USAGE = _from_validated_oid("2.5.29.15"),
+    SUBJECT_ALTERNATIVE_NAME = _from_validated_oid("2.5.29.17"),
+    ISSUER_ALTERNATIVE_NAME = _from_validated_oid("2.5.29.18"),
+    BASIC_CONSTRAINTS = _from_validated_oid("2.5.29.19"),
+    NAME_CONSTRAINTS = _from_validated_oid("2.5.29.30"),
+    CRL_DISTRIBUTION_POINTS = _from_validated_oid("2.5.29.31"),
+    CERTIFICATE_POLICIES = _from_validated_oid("2.5.29.32"),
+    POLICY_MAPPINGS = _from_validated_oid("2.5.29.33"),
+    AUTHORITY_KEY_IDENTIFIER = _from_validated_oid("2.5.29.35"),
+    POLICY_CONSTRAINTS = _from_validated_oid("2.5.29.36"),
+    EXTENDED_KEY_USAGE = _from_validated_oid("2.5.29.37"),
+    FRESHEST_CRL = _from_validated_oid("2.5.29.46"),
+    INHIBIT_ANY_POLICY = _from_validated_oid("2.5.29.54"),
+    ISSUING_DISTRIBUTION_POINT = _from_validated_oid("2.5.29.28"),
+    AUTHORITY_INFORMATION_ACCESS = _from_validated_oid("1.3.6.1.5.5.7.1.1"),
+    SUBJECT_INFORMATION_ACCESS = _from_validated_oid("1.3.6.1.5.5.7.1.11"),
+    OCSP_NO_CHECK = _from_validated_oid("1.3.6.1.5.5.7.48.1.5"),
+    TLS_FEATURE = _from_validated_oid("1.3.6.1.5.5.7.1.24"),
+    CRL_NUMBER = _from_validated_oid("2.5.29.20"),
+    DELTA_CRL_INDICATOR = _from_validated_oid("2.5.29.27"),
+    PRECERT_SIGNED_CERTIFICATE_TIMESTAMPS = _from_validated_oid(
         "1.3.6.1.4.1.11129.2.4.2"
     ),
-    PRECERT_POISON = ObjectIdentifier("1.3.6.1.4.1.11129.2.4.3"),
-    SIGNED_CERTIFICATE_TIMESTAMPS = ObjectIdentifier("1.3.6.1.4.1.11129.2.4.5"),
+    PRECERT_POISON = _from_validated_oid("1.3.6.1.4.1.11129.2.4.3"),
+    SIGNED_CERTIFICATE_TIMESTAMPS = _from_validated_oid("1.3.6.1.4.1.11129.2.4.5"),
 )
 
 
 OCSPExtensionOID = larky.struct(
     __name__='OCSPExtensionOID',
-    NONCE = ObjectIdentifier("1.3.6.1.5.5.7.48.1.2")
+    NONCE = _from_validated_oid("1.3.6.1.5.5.7.48.1.2")
 )
 
 
 CRLEntryExtensionOID = larky.struct(
     __name__='CRLEntryExtensionOID',
-    CERTIFICATE_ISSUER = ObjectIdentifier("2.5.29.29"),
-    CRL_REASON = ObjectIdentifier("2.5.29.21"),
-    INVALIDITY_DATE = ObjectIdentifier("2.5.29.24"),
+    CERTIFICATE_ISSUER = _from_validated_oid("2.5.29.29"),
+    CRL_REASON = _from_validated_oid("2.5.29.21"),
+    INVALIDITY_DATE = _from_validated_oid("2.5.29.24"),
 )
 
 
 NameOID = larky.struct(
     __name__='NameOID',
-    COMMON_NAME = ObjectIdentifier("2.5.4.3"),
-    COUNTRY_NAME = ObjectIdentifier("2.5.4.6"),
-    LOCALITY_NAME = ObjectIdentifier("2.5.4.7"),
-    STATE_OR_PROVINCE_NAME = ObjectIdentifier("2.5.4.8"),
-    STREET_ADDRESS = ObjectIdentifier("2.5.4.9"),
-    ORGANIZATION_NAME = ObjectIdentifier("2.5.4.10"),
-    ORGANIZATIONAL_UNIT_NAME = ObjectIdentifier("2.5.4.11"),
-    SERIAL_NUMBER = ObjectIdentifier("2.5.4.5"),
-    SURNAME = ObjectIdentifier("2.5.4.4"),
-    GIVEN_NAME = ObjectIdentifier("2.5.4.42"),
-    TITLE = ObjectIdentifier("2.5.4.12"),
-    GENERATION_QUALIFIER = ObjectIdentifier("2.5.4.44"),
-    X500_UNIQUE_IDENTIFIER = ObjectIdentifier("2.5.4.45"),
-    DN_QUALIFIER = ObjectIdentifier("2.5.4.46"),
-    PSEUDONYM = ObjectIdentifier("2.5.4.65"),
-    USER_ID = ObjectIdentifier("0.9.2342.19200300.100.1.1"),
-    DOMAIN_COMPONENT = ObjectIdentifier("0.9.2342.19200300.100.1.25"),
-    EMAIL_ADDRESS = ObjectIdentifier("1.2.840.113549.1.9.1"),
-    JURISDICTION_COUNTRY_NAME = ObjectIdentifier("1.3.6.1.4.1.311.60.2.1.3"),
-    JURISDICTION_LOCALITY_NAME = ObjectIdentifier("1.3.6.1.4.1.311.60.2.1.1"),
-    JURISDICTION_STATE_OR_PROVINCE_NAME = ObjectIdentifier("1.3.6.1.4.1.311.60.2.1.2"),
-    BUSINESS_CATEGORY = ObjectIdentifier("2.5.4.15"),
-    POSTAL_ADDRESS = ObjectIdentifier("2.5.4.16"),
-    POSTAL_CODE = ObjectIdentifier("2.5.4.17"),
-    INN = ObjectIdentifier("1.2.643.3.131.1.1"),
-    OGRN = ObjectIdentifier("1.2.643.100.1"),
-    SNILS = ObjectIdentifier("1.2.643.100.3"),
-    UNSTRUCTURED_NAME = ObjectIdentifier("1.2.840.113549.1.9.2"),
+    COMMON_NAME = _from_validated_oid("2.5.4.3"),
+    COUNTRY_NAME = _from_validated_oid("2.5.4.6"),
+    LOCALITY_NAME = _from_validated_oid("2.5.4.7"),
+    STATE_OR_PROVINCE_NAME = _from_validated_oid("2.5.4.8"),
+    STREET_ADDRESS = _from_validated_oid("2.5.4.9"),
+    ORGANIZATION_NAME = _from_validated_oid("2.5.4.10"),
+    ORGANIZATIONAL_UNIT_NAME = _from_validated_oid("2.5.4.11"),
+    SERIAL_NUMBER = _from_validated_oid("2.5.4.5"),
+    SURNAME = _from_validated_oid("2.5.4.4"),
+    GIVEN_NAME = _from_validated_oid("2.5.4.42"),
+    TITLE = _from_validated_oid("2.5.4.12"),
+    GENERATION_QUALIFIER = _from_validated_oid("2.5.4.44"),
+    X500_UNIQUE_IDENTIFIER = _from_validated_oid("2.5.4.45"),
+    DN_QUALIFIER = _from_validated_oid("2.5.4.46"),
+    PSEUDONYM = _from_validated_oid("2.5.4.65"),
+    USER_ID = _from_validated_oid("0.9.2342.19200300.100.1.1"),
+    DOMAIN_COMPONENT = _from_validated_oid("0.9.2342.19200300.100.1.25"),
+    EMAIL_ADDRESS = _from_validated_oid("1.2.840.113549.1.9.1"),
+    JURISDICTION_COUNTRY_NAME = _from_validated_oid("1.3.6.1.4.1.311.60.2.1.3"),
+    JURISDICTION_LOCALITY_NAME = _from_validated_oid("1.3.6.1.4.1.311.60.2.1.1"),
+    JURISDICTION_STATE_OR_PROVINCE_NAME = _from_validated_oid("1.3.6.1.4.1.311.60.2.1.2"),
+    BUSINESS_CATEGORY = _from_validated_oid("2.5.4.15"),
+    POSTAL_ADDRESS = _from_validated_oid("2.5.4.16"),
+    POSTAL_CODE = _from_validated_oid("2.5.4.17"),
+    INN = _from_validated_oid("1.2.643.3.131.1.1"),
+    OGRN = _from_validated_oid("1.2.643.100.1"),
+    SNILS = _from_validated_oid("1.2.643.100.3"),
+    UNSTRUCTURED_NAME = _from_validated_oid("1.2.840.113549.1.9.2"),
 )
 
 
 SignatureAlgorithmOID = larky.struct(
     __name__='SignatureAlgorithmOID',
-    RSA_WITH_MD5 = ObjectIdentifier("1.2.840.113549.1.1.4"),
-    RSA_WITH_SHA1 = ObjectIdentifier("1.2.840.113549.1.1.5"),
+    RSA_WITH_MD5 = _from_validated_oid("1.2.840.113549.1.1.4"),
+    RSA_WITH_SHA1 = _from_validated_oid("1.2.840.113549.1.1.5"),
     # This is an alternate OID for RSA with SHA1 that is occasionally seen
-    _RSA_WITH_SHA1 = ObjectIdentifier("1.3.14.3.2.29"),
-    RSA_WITH_SHA224 = ObjectIdentifier("1.2.840.113549.1.1.14"),
-    RSA_WITH_SHA256 = ObjectIdentifier("1.2.840.113549.1.1.11"),
-    RSA_WITH_SHA384 = ObjectIdentifier("1.2.840.113549.1.1.12"),
-    RSA_WITH_SHA512 = ObjectIdentifier("1.2.840.113549.1.1.13"),
-    RSASSA_PSS = ObjectIdentifier("1.2.840.113549.1.1.10"),
-    ECDSA_WITH_SHA1 = ObjectIdentifier("1.2.840.10045.4.1"),
-    ECDSA_WITH_SHA224 = ObjectIdentifier("1.2.840.10045.4.3.1"),
-    ECDSA_WITH_SHA256 = ObjectIdentifier("1.2.840.10045.4.3.2"),
-    ECDSA_WITH_SHA384 = ObjectIdentifier("1.2.840.10045.4.3.3"),
-    ECDSA_WITH_SHA512 = ObjectIdentifier("1.2.840.10045.4.3.4"),
-    DSA_WITH_SHA1 = ObjectIdentifier("1.2.840.10040.4.3"),
-    DSA_WITH_SHA224 = ObjectIdentifier("2.16.840.1.101.3.4.3.1"),
-    DSA_WITH_SHA256 = ObjectIdentifier("2.16.840.1.101.3.4.3.2"),
-    ED25519 = ObjectIdentifier("1.3.101.112"),
-    ED448 = ObjectIdentifier("1.3.101.113"),
-    GOSTR3411_94_WITH_3410_2001 = ObjectIdentifier("1.2.643.2.2.3"),
-    GOSTR3410_2012_WITH_3411_2012_256 = ObjectIdentifier("1.2.643.7.1.1.3.2"),
-    GOSTR3410_2012_WITH_3411_2012_512 = ObjectIdentifier("1.2.643.7.1.1.3.3"),
+    _RSA_WITH_SHA1 = _from_validated_oid("1.3.14.3.2.29"),
+    RSA_WITH_SHA224 = _from_validated_oid("1.2.840.113549.1.1.14"),
+    RSA_WITH_SHA256 = _from_validated_oid("1.2.840.113549.1.1.11"),
+    RSA_WITH_SHA384 = _from_validated_oid("1.2.840.113549.1.1.12"),
+    RSA_WITH_SHA512 = _from_validated_oid("1.2.840.113549.1.1.13"),
+    RSASSA_PSS = _from_validated_oid("1.2.840.113549.1.1.10"),
+    ECDSA_WITH_SHA1 = _from_validated_oid("1.2.840.10045.4.1"),
+    ECDSA_WITH_SHA224 = _from_validated_oid("1.2.840.10045.4.3.1"),
+    ECDSA_WITH_SHA256 = _from_validated_oid("1.2.840.10045.4.3.2"),
+    ECDSA_WITH_SHA384 = _from_validated_oid("1.2.840.10045.4.3.3"),
+    ECDSA_WITH_SHA512 = _from_validated_oid("1.2.840.10045.4.3.4"),
+    DSA_WITH_SHA1 = _from_validated_oid("1.2.840.10040.4.3"),
+    DSA_WITH_SHA224 = _from_validated_oid("2.16.840.1.101.3.4.3.1"),
+    DSA_WITH_SHA256 = _from_validated_oid("2.16.840.1.101.3.4.3.2"),
+    ED25519 = _from_validated_oid("1.3.101.112"),
+    ED448 = _from_validated_oid("1.3.101.113"),
+    GOSTR3411_94_WITH_3410_2001 = _from_validated_oid("1.2.643.2.2.3"),
+    GOSTR3410_2012_WITH_3411_2012_256 = _from_validated_oid("1.2.643.7.1.1.3.2"),
+    GOSTR3410_2012_WITH_3411_2012_512 = _from_validated_oid("1.2.643.7.1.1.3.3"),
 )
 
 
@@ -225,41 +221,41 @@ _SIG_OIDS_TO_HASH = {
 
 ExtendedKeyUsageOID = larky.struct(
     __name__='ExtendedKeyUsageOID',
-    SERVER_AUTH = ObjectIdentifier("1.3.6.1.5.5.7.3.1"),
-    CLIENT_AUTH = ObjectIdentifier("1.3.6.1.5.5.7.3.2"),
-    CODE_SIGNING = ObjectIdentifier("1.3.6.1.5.5.7.3.3"),
-    EMAIL_PROTECTION = ObjectIdentifier("1.3.6.1.5.5.7.3.4"),
-    TIME_STAMPING = ObjectIdentifier("1.3.6.1.5.5.7.3.8"),
-    OCSP_SIGNING = ObjectIdentifier("1.3.6.1.5.5.7.3.9"),
-    ANY_EXTENDED_KEY_USAGE = ObjectIdentifier("2.5.29.37.0"),
-    SMARTCARD_LOGON = ObjectIdentifier("1.3.6.1.4.1.311.20.2.2"),
-    KERBEROS_PKINIT_KDC = ObjectIdentifier("1.3.6.1.5.2.3.5"),
+    SERVER_AUTH = _from_validated_oid("1.3.6.1.5.5.7.3.1"),
+    CLIENT_AUTH = _from_validated_oid("1.3.6.1.5.5.7.3.2"),
+    CODE_SIGNING = _from_validated_oid("1.3.6.1.5.5.7.3.3"),
+    EMAIL_PROTECTION = _from_validated_oid("1.3.6.1.5.5.7.3.4"),
+    TIME_STAMPING = _from_validated_oid("1.3.6.1.5.5.7.3.8"),
+    OCSP_SIGNING = _from_validated_oid("1.3.6.1.5.5.7.3.9"),
+    ANY_EXTENDED_KEY_USAGE = _from_validated_oid("2.5.29.37.0"),
+    SMARTCARD_LOGON = _from_validated_oid("1.3.6.1.4.1.311.20.2.2"),
+    KERBEROS_PKINIT_KDC = _from_validated_oid("1.3.6.1.5.2.3.5"),
 )
 
 AuthorityInformationAccessOID = larky.struct(
     __name__='AuthorityInformationAccessOID',
-    CA_ISSUERS = ObjectIdentifier("1.3.6.1.5.5.7.48.2"),
-    OCSP = ObjectIdentifier("1.3.6.1.5.5.7.48.1"),
+    CA_ISSUERS = _from_validated_oid("1.3.6.1.5.5.7.48.2"),
+    OCSP = _from_validated_oid("1.3.6.1.5.5.7.48.1"),
 )
 
 SubjectInformationAccessOID = larky.struct(
     __name__='SubjectInformationAccessOID',
-    CA_REPOSITORY = ObjectIdentifier("1.3.6.1.5.5.7.48.5")
+    CA_REPOSITORY = _from_validated_oid("1.3.6.1.5.5.7.48.5")
 )
 
 
 CertificatePoliciesOID = larky.struct(
     __name__='CertificatePoliciesOID',
-    CPS_QUALIFIER = ObjectIdentifier("1.3.6.1.5.5.7.2.1"),
-    CPS_USER_NOTICE = ObjectIdentifier("1.3.6.1.5.5.7.2.2"),
-    ANY_POLICY = ObjectIdentifier("2.5.29.32.0"),
+    CPS_QUALIFIER = _from_validated_oid("1.3.6.1.5.5.7.2.1"),
+    CPS_USER_NOTICE = _from_validated_oid("1.3.6.1.5.5.7.2.2"),
+    ANY_POLICY = _from_validated_oid("2.5.29.32.0"),
 )
 
 
 AttributeOID = larky.struct(
     __name__='AttributeOID',
-    CHALLENGE_PASSWORD = ObjectIdentifier("1.2.840.113549.1.9.7"),
-    UNSTRUCTURED_NAME = ObjectIdentifier("1.2.840.113549.1.9.2"),
+    CHALLENGE_PASSWORD = _from_validated_oid("1.2.840.113549.1.9.7"),
+    UNSTRUCTURED_NAME = _from_validated_oid("1.2.840.113549.1.9.2"),
 )
 
 

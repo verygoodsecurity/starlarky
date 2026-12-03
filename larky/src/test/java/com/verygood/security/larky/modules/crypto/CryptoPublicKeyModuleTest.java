@@ -3,6 +3,7 @@ package com.verygood.security.larky.modules.crypto;
 import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -10,9 +11,14 @@ import com.google.common.truth.Truth;
 import java.io.IOException;
 import java.math.BigInteger;
 import java.security.KeyPair;
+import java.security.KeyPairGenerator;
 import java.security.Security;
+import java.security.interfaces.RSAPrivateCrtKey;
+import java.util.Set;
 
+import com.verygood.security.larky.modules.crypto.Util.CryptoUtils;
 import com.verygood.security.larky.modules.openssl.SSLUtils;
+import com.verygood.security.larky.modules.types.structs.SimpleStruct;
 import com.verygood.security.larky.modules.utils.NumOpsUtils;
 
 import net.starlark.java.eval.Dict;
@@ -20,6 +26,7 @@ import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.Module;
 import net.starlark.java.eval.Mutability;
 import net.starlark.java.eval.Starlark;
+import net.starlark.java.eval.StarlarkBytes;
 import net.starlark.java.eval.StarlarkInt;
 import net.starlark.java.eval.StarlarkList;
 import net.starlark.java.eval.StarlarkSemantics;
@@ -33,11 +40,13 @@ import org.bouncycastle.asn1.ASN1Encoding;
 import org.bouncycastle.asn1.ASN1Primitive;
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo;
 import org.bouncycastle.crypto.InvalidCipherTextException;
+import org.bouncycastle.crypto.params.RSAPrivateCrtKeyParameters;
 import org.bouncycastle.jce.provider.BouncyCastleProvider;
 import org.bouncycastle.util.encoders.Hex;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
+import org.bouncycastle.asn1.pkcs.RSAPrivateKey;
 
 public class CryptoPublicKeyModuleTest {
 
@@ -106,6 +115,32 @@ public class CryptoPublicKeyModuleTest {
   public void testMutability() {
     Mutability mutability = Mutability.create("test");
     StarlarkList<String> list = StarlarkList.newList(mutability);
+  }
+
+  @Test
+  public void pkcs8WithDifferentCrtExponentsUsesReconstructedParameters() throws Exception {
+    var generator = KeyPairGenerator.getInstance("RSA", "SunRsaSign");
+    generator.initialize(1024);
+    var key = (RSAPrivateCrtKey) generator.generateKeyPair().getPrivate();
+    var algorithm = PrivateKeyInfo.getInstance(key.getEncoded()).getPrivateKeyAlgorithm();
+    var encodedKey = new RSAPrivateKey(key.getModulus(),
+        key.getPublicExponent(), key.getPrivateExponent(), key.getPrimeP(), key.getPrimeQ(),
+        key.getPrimeExponentP().add(BigInteger.ONE), key.getPrimeExponentQ(), key.getCrtCoefficient());
+    var encoded = StarlarkBytes.immutableOf(new PrivateKeyInfo(algorithm, encodedKey).getEncoded());
+    try (Mutability mutability = Mutability.create("import")) {
+      var thread = StarlarkThread.createTransient(mutability, StarlarkSemantics.DEFAULT);
+      var crypto = CryptoPublicKeyModule.INSTANCE;
+      var parts = crypto.importKeyDER(encoded, Starlark.NONE, thread);
+      var components = Dict.<String, StarlarkInt>builder()
+          .put("n", parts.get(0)).put("e", parts.get(1)).put("d", parts.get(2))
+          .put("p", parts.get(3)).put("q", parts.get(4)).buildImmutable();
+      var ciphertext = BigInteger.valueOf(42).modPow(key.getPublicExponent(), key.getModulus());
+      Truth.assertThat(crypto.rsaPrivateOperation(components, StarlarkInt.of(ciphertext)))
+          .isEqualTo(StarlarkInt.of(42));
+      // The imported key computes its own CRT parameters rather than using the file's.
+      var imported = crypto.importDerKey(Starlark.NONE, Starlark.NONE, encoded, Starlark.NONE, true, thread);
+      Truth.assertThat(imported.decryptRaw(StarlarkInt.of(ciphertext))).isEqualTo(StarlarkInt.of(42));
+    }
   }
 
   @Test
@@ -272,5 +307,58 @@ public class CryptoPublicKeyModuleTest {
     //TODO: skip
     //keyPair = sslUtils.decodePrivKey(fixture[1][1], fixture[1][0]);
     //assertNotNull(keyPair);
+  }
+
+  /**
+   * Bouncy Castle's RSABlindedEngine blinds only CRT parameters, so a private operation on a key
+   * given as (n, e, d) must run on CRT parameters with p and q recovered from it.
+   */
+  @Test
+  public void aKeyWithoutFactorsRunsOnBlindedCrtParameters() throws Exception {
+    KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+    generator.initialize(1024);
+    RSAPrivateCrtKey key = (RSAPrivateCrtKey) generator.generateKeyPair().getPrivate();
+    BigInteger n = key.getModulus();
+    BigInteger e = key.getPublicExponent();
+    BigInteger d = key.getPrivateExponent();
+
+    RSAPrivateCrtKeyParameters parameters = CryptoPublicKeyModule.privateParameters(n, e, d, null, null, null);
+    assertEquals(Set.of(key.getPrimeP(), key.getPrimeQ()), Set.of(parameters.getP(), parameters.getQ()));
+
+    BigInteger message = BigInteger.valueOf(42);
+    BigInteger ciphertext = message.modPow(e, n);
+    assertEquals(message, CryptoPublicKeyModule.privateOperation(n, e, d, null, null, ciphertext, null));
+  }
+
+  /** d·e = 1 left factor recovery halving k = 0 forever; it must fail at once instead. */
+  @Test(timeout = 10_000)
+  public void factorRecoveryRejectsAnExponentProductOfOnePromptly() throws Exception {
+    KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+    generator.initialize(1024);
+    BigInteger n = ((RSAPrivateCrtKey) generator.generateKeyPair().getPrivate()).getModulus();
+
+    EvalException recovery = assertThrows(EvalException.class,
+        () -> CryptoUtils.probabilisticPrimeFactorization(n, BigInteger.ONE, BigInteger.ONE));
+    Truth.assertThat(recovery).hasMessageThat().contains("Unable to compute factors p and q");
+    EvalException operation = assertThrows(EvalException.class,
+        () -> CryptoPublicKeyModule.privateOperation(n, BigInteger.ONE, BigInteger.ONE, null, null, BigInteger.TWO, null));
+    Truth.assertThat(operation).hasMessageThat().contains("Unable to compute factors p and q");
+  }
+
+  /** The legacy decrypt(rsaObj) took (n, d); it now needs e to blind, and says what to pass. */
+  @Test
+  public void legacyDecryptWithoutEExplainsWhatToPass() throws Exception {
+    KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+    generator.initialize(1024);
+    RSAPrivateCrtKey key = (RSAPrivateCrtKey) generator.generateKeyPair().getPrivate();
+    Dict<String, StarlarkInt> nd = Dict.<String, StarlarkInt>builder()
+        .put("n", StarlarkInt.of(key.getModulus()))
+        .put("d", StarlarkInt.of(key.getPrivateExponent()))
+        .buildImmutable();
+
+    EvalException e = assertThrows(EvalException.class,
+        () -> CryptoPublicKeyModule.INSTANCE.RSA_decrypt(nd, new byte[] {1}));
+    Truth.assertThat(e).hasMessageThat().contains("needs the public exponent e");
+    Truth.assertThat(e).hasMessageThat().contains("dict(n=..., e=..., d=...)");
   }
 }

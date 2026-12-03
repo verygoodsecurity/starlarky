@@ -1,14 +1,17 @@
-package com.verygood.security.larky.parser;
+package com.verygood.security.larky.runtime;
 
 import static com.google.common.base.Preconditions.checkNotNull;
 
+import com.verygood.security.larky.parser.Computation;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.flogger.FluentLogger;
 import com.verygood.security.larky.ModuleSupplier;
 import com.verygood.security.larky.annot.Library;
 import com.verygood.security.larky.console.Console;
 import com.verygood.security.larky.modules.utils.Reporter;
-import com.verygood.security.larky.modules.vgs.ModuleProviders;
+import com.verygood.security.larky.parser.LarkyScript;
+import com.verygood.security.larky.parser.ResourceContentStarFile;
+import com.verygood.security.larky.parser.StarFile;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -34,6 +37,10 @@ import net.starlark.java.syntax.SyntaxError;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.annotations.VisibleForTesting;
+import com.google.common.collect.ImmutableList;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * An utility class for traversing and evaluating the config file dependency graph.
@@ -41,14 +48,45 @@ import org.jetbrains.annotations.VisibleForTesting;
 public final class LarkyEvaluator {
 
   private static final FluentLogger logger = FluentLogger.forEnclosingClass();
-  public static final String EXECUTION_STEPS = "_EXECUTION_STEPS_";
-  public static final String STEP_LIMIT = "LARKY_EVAL_STEP_LIMIT";
-  public static final String EXPIRATION_MS = "LARKY_EVAL_EXPIRATION_MS";
   /**
-   * The binding that gives a run its {@code @vgs//} module providers: a
-   * {@link com.verygood.security.larky.modules.vgs.ModuleProviders}.
+   * The prefix of the bindings that once carried a run's settings ({@code LARKY_EVAL_STEP_LIMIT},
+   * {@code LARKY_EVAL_EXPIRATION_MS}, {@code LARKY_EVAL_MODULE_PROVIDERS}, {@code
+   * LARKY_EVAL_SETTINGS}). Settings are now an {@link EvaluationSettings} passed outside the
+   * bindings, and a binding with such a name is refused.
    */
-  public static final String MODULE_PROVIDERS = "LARKY_EVAL_MODULE_PROVIDERS";
+  public static final String RETIRED_SETTING_PREFIX = "LARKY_EVAL_";
+
+  /** The global that once reported a run's steps; see {@link EvaluationMetadata} instead. */
+  public static final String RETIRED_EXECUTION_STEPS = "_EXECUTION_STEPS_";
+
+  /**
+   * Whether {@code name} is one of the retired setting names: it starts with {@link
+   * #RETIRED_SETTING_PREFIX} or is {@link #RETIRED_EXECUTION_STEPS}. A binding with such a name is
+   * refused ({@link #refuseRetiredSettings}), and a script's top-level variable with such a name is
+   * never copied back into a host's bindings.
+   */
+  public static boolean isRetiredSettingName(String name) {
+    return name != null
+        && (name.startsWith(RETIRED_SETTING_PREFIX) || name.equals(RETIRED_EXECUTION_STEPS));
+  }
+
+  /**
+   * Refuses bindings that use a retired setting name, so a host that still passes its settings as
+   * bindings fails instead of running without them.
+   *
+   * @throws IllegalArgumentException naming the first such binding
+   */
+  public static void refuseRetiredSettings(Iterable<String> names) {
+    for (String name : names) {
+      if (isRetiredSettingName(name)) {
+        throw new IllegalArgumentException(
+            name + " is no longer read from bindings: pass the run's settings as an "
+                + EvaluationSettings.class.getName()
+                + " (LarkyScriptContext#setSettings for JSR-223, or LarkyScript's settings"
+                + " parameter), and read its steps from EvaluationMetadata");
+      }
+    }
+  }
 
   private final LinkedHashSet<String> pending = new LinkedHashSet<>();
   private final Map<String, Module> loaded = new HashMap<>();
@@ -56,6 +94,8 @@ public final class LarkyEvaluator {
   // Predeclared environment shared by all files (modules) loaded.
   @Getter
   private final ImmutableMap<String, Object> environment;
+  @Getter
+  private final EvaluationSettings settings;
   @Getter
   private final ModuleSupplier.ModuleSet moduleSet;
   private final LarkyScript.StarlarkMode validationMode;
@@ -68,15 +108,67 @@ public final class LarkyEvaluator {
     this(larkyScript, larkyScript.getModuleSet(), console);
   }
 
-  LarkyEvaluator(LarkyScript larkyScript, ModuleSupplier.ModuleSet moduleSet, Console console) {
+  public LarkyEvaluator(
+      LarkyScript larkyScript, ModuleSupplier.ModuleSet moduleSet, Console console) {
+    this(larkyScript, moduleSet, console, ModuleCache.SHARED);
+  }
+
+  @VisibleForTesting
+  LarkyEvaluator(
+      LarkyScript larkyScript, ModuleSupplier.ModuleSet moduleSet, Console console,
+      ModuleCache moduleCache) {
     this.reporter = new Reporter(checkNotNull(console));
     this.moduleSet = checkNotNull(moduleSet);
     this.validationMode = larkyScript.getValidation();
     this.larkySemantics = larkyScript.getLarkySemantics();
-    this.moduleCache = larkyScript.getModuleCache();
+    this.moduleCache = checkNotNull(moduleCache);
     //todo(mahmoudimus): convert to builder pattern
+    this.settings = larkyScript.getSettings();
     this.environment = createEnvironment(larkyScript.getBuiltinModules(), larkyScript.getGlobals());
   }
+
+  /**
+   * How host code reads the values of what this evaluator ran: with this evaluator's semantics,
+   * the steps left of its step limit, its expiration date, and its reporter (where {@code print()}
+   * of callbacks went when they ran on the evaluation's own thread), each access on a fresh
+   * thread. See {@link StarlarkInterop}.
+   */
+  public StarlarkInterop interop() {
+    return StarlarkInterop.of(
+        getLarkySemantics(),
+        settings.stepLimit().isPresent()
+            ? Long.valueOf(Math.max(0, settings.stepLimit().getAsLong() - chargedSteps()))
+            : null,
+        lastExpirationMs,
+        settings.moduleProviders())
+        .withPrintHandler(reporter::report);
+  }
+
+  /**
+   * What happened in the last evaluation this evaluator ran ({@link #eval} of a script, loads
+   * included), or null before the first one has ended.
+   */
+  @Nullable
+  public EvaluationMetadata lastMetadata() {
+    return lastMetadata;
+  }
+
+  // eval() of the script calls eval() of each file it loads; the outermost call is the
+  // evaluation, which measures the time and steps of all of them.
+  private int evalDepth;
+  private long evaluationSteps; // the script's own files (EvaluationMetadata.executedSteps)
+  private long libraryInitSteps; // Larky's own modules' top-level code
+
+  // what the evaluation has used of its step limit
+  private long chargedSteps() {
+    return evaluationSteps + (settings.chargeLibraryInit() ? libraryInitSteps : 0);
+  }
+  @Nullable private EvaluationMetadata.Outcome failure;
+  @Nullable private EvaluationMetadata lastMetadata;
+
+  // The expiration date of the last file this evaluator executed (the main script, whose loads
+  // execute before it), and with evaluationSteps what interop() continues from.
+  private long lastExpirationMs = Long.MAX_VALUE;
 
   /**
    * The output of a Larky script is an evaluated {@link Module} that contains various attributes such as
@@ -117,6 +209,124 @@ public final class LarkyEvaluator {
 
   public EvaluationResult eval(StarFile content)
       throws IOException, InterruptedException, EvalException {
+    if (evalDepth > 0) {
+      return evalFile(content, null);
+    }
+    return evalEntry(content, null);
+  }
+
+  <I, O> O compute(StarFile content, List<String> imports, I input, Computation<I, O> computation)
+      throws IOException, InterruptedException, EvalException {
+    var pending = new PendingComputation<>(List.copyOf(imports), input, computation);
+    evalEntry(content, pending);
+    return pending.output;
+  }
+
+  private static final class PendingComputation<I, O> {
+    final List<String> imports;
+    final I input;
+    final Computation<I, O> computation;
+    O output;
+
+    PendingComputation(List<String> imports, I input, Computation<I, O> computation) {
+      this.imports = imports;
+      this.input = input;
+      this.computation = computation;
+    }
+
+    void run(Module module, Map<String, Module> loadedModules, StarlarkThread thread)
+        throws EvalException, InterruptedException {
+      checkComputationLimits(thread);
+      var scope = new Computation.Scope(module, loadedModules, thread.mutability());
+      output = computation.run(scope, input);
+      checkComputationLimits(thread);
+    }
+  }
+
+  private static void checkComputationLimits(StarlarkThread thread) throws EvalException, InterruptedException {
+    if (Thread.interrupted()) {
+      throw new InterruptedException();
+    }
+    if (thread.getExecutedSteps() >= thread.getMaxExecutionSteps()) {
+      throw Starlark.errorf(TOO_MANY_STEPS);
+    }
+    if (thread.getExpirationMs() != Long.MAX_VALUE && thread.isExpired()) {
+      throw Starlark.errorf(PAST_EXPIRATION);
+    }
+  }
+
+  private EvaluationResult evalEntry(StarFile content, @Nullable PendingComputation<?, ?> computation)
+      throws IOException, InterruptedException, EvalException {
+    evalDepth++;
+    evaluationSteps = 0;
+    libraryInitSteps = 0;
+    failure = null;
+    long start = System.nanoTime();
+    try {
+      EvaluationResult result = evalFile(content, computation);
+      lastMetadata = metadata(EvaluationMetadata.Outcome.OK, start);
+      return result;
+    } catch (StarlarkEvalWrapper.Exc.RuntimeEvalException e) {
+      lastMetadata =
+          metadata(failure != null ? failure : EvaluationMetadata.Outcome.SCRIPT_ERROR, start);
+      e.setMetadata(lastMetadata);
+      throw e;
+    } catch (EvalException e) {
+      // a file the script loads failed (processLoads reports the author's own files unwrapped),
+      // or the script never ran: a syntax error, a load cycle, a missing module
+      lastMetadata =
+          metadata(failure != null ? failure : EvaluationMetadata.Outcome.SCRIPT_ERROR, start);
+      throw e;
+    } catch (InterruptedException e) {
+      lastMetadata = metadata(EvaluationMetadata.Outcome.INTERRUPTED, start);
+      throw e;
+    } catch (IOException | RuntimeException | Error e) {
+      // a load the script asked for that cannot be resolved (recorded by the loader), else a file
+      // Larky could not read or a Java failure: Larky's failure, not the script's
+      lastMetadata =
+          metadata(failure != null ? failure : EvaluationMetadata.Outcome.INTERNAL, start);
+      throw e;
+    } finally {
+      evalDepth--;
+    }
+  }
+
+  private EvaluationMetadata metadata(EvaluationMetadata.Outcome outcome, long start) {
+    return new EvaluationMetadata(
+        outcome,
+        evaluationSteps,
+        libraryInitSteps,
+        System.nanoTime() - start,
+        EvaluationMetadata.TREE_WALKER,
+        settings);
+  }
+
+  /** Records why the evaluation failed, unless an earlier failure already did. */
+  private void recordFailure(EvaluationMetadata.Outcome outcome) {
+    if (failure == null) {
+      failure = outcome;
+    }
+  }
+
+  private static final String TOO_MANY_STEPS = "Starlark computation cancelled: too many steps";
+  private static final String PAST_EXPIRATION =
+      "Starlark computation cancelled: past expiration date";
+
+  /** Classifies a script failure using the error message and the thread's execution limits. */
+  public static EvaluationMetadata.Outcome failureOf(StarlarkThread thread, EvalException cause) {
+    String message = cause.getMessage();
+    if (TOO_MANY_STEPS.equals(message)
+        && thread.getExecutedSteps() >= thread.getMaxExecutionSteps()) {
+      return EvaluationMetadata.Outcome.STEP_LIMIT;
+    }
+    if (PAST_EXPIRATION.equals(message) && thread.isExpired()) {
+      return EvaluationMetadata.Outcome.DEADLINE;
+    }
+    return EvaluationMetadata.Outcome.SCRIPT_ERROR;
+  }
+
+  private EvaluationResult evalFile(StarFile content, @Nullable PendingComputation<?, ?> computation)
+      throws IOException, InterruptedException, EvalException {
     if (pending.contains(content.path())) {
       throw throwCycleError(content.path());
     }
@@ -126,9 +336,13 @@ public final class LarkyEvaluator {
           .module(module)
           .build();
     }
-    // With the module cache on, Larky's own modules are loaded once per process and shared (see
-    // ModuleCache).
-    if (content instanceof ResourceContentStarFile) {
+    ResourceContentStarFile library =
+        computation == null && content instanceof ResourceContentStarFile resource && resource.isBundledLibrary()
+            ? resource
+            : null;
+    boolean libraryFile = library != null;
+    // The process-wide caches use only Larky's bundled library files.
+    if (libraryFile) {
       Module shared =
           moduleCache.lookup(
               content.path(), getStarlarkValidationOptions(), getLarkySemantics(), getEnvironment());
@@ -147,7 +361,7 @@ public final class LarkyEvaluator {
     final Module env = module;
     ProgramCache.Executable prog;
     Map<String, Module> loadedModules;
-    if (typeChecking() && !(content instanceof ResourceContentStarFile)) {
+    if (typeChecking() && !libraryFile) {
       // A typed script is tagged with the types of the modules it loads, so it is compiled here
       // rather than cached. Its annotations may name the classes it defines.
       module.allowForwardTypeReferences();
@@ -159,17 +373,25 @@ public final class LarkyEvaluator {
       loadedModules = processLoads(content, program.getLoads());
       prog = ProgramCache.Executable.of(withTypeInfo(program, module, loadedModules));
     } else {
-      prog = content instanceof ResourceContentStarFile resource
+      prog = library != null
           ? ProgramCache.get(
-              resource.path(),
+              library.path(),
               env,
               options,
               getLarkySemantics(),
               parsed -> compileStarlarkProgram(
-                  env, ParserInput.fromUTF8(resource.readContentBytes(), resource.path()), options,
+                  env, ParserInput.fromUTF8(library.readContentBytes(), library.path()), options,
                   parsed))
           : scriptProgram(content, module, options);
       loadedModules = processLoads(content, prog.loads());
+    }
+
+    if (computation != null && !computation.imports.isEmpty()) {
+      List<String> extraLoads = new ArrayList<>(computation.imports);
+      extraLoads.removeAll(loadedModules.keySet());
+      if (!extraLoads.isEmpty()) {
+        loadedModules.putAll(processLoads(content, extraLoads));
+      }
     }
 
     Object starlarkOutput;
@@ -180,27 +402,28 @@ public final class LarkyEvaluator {
       thread.setLoader(loadedModules::get);
       thread.setThreadLocal(Reporter.class, reporter);
       thread.setPrintHandler(reporter::report);
-      // refused when it is not providers, as LarkyLoadedScript.invoke refuses it
-      ModuleProviders.given(environment.get(MODULE_PROVIDERS)).installOn(thread);
+      // the step limit is the evaluation's: this file gets what the files before it left
+      settings.applyTo(thread, libraryFile, chargedSteps());
 
-      if (environment.containsKey(STEP_LIMIT) && environment.get(STEP_LIMIT) != null) {
-        thread.setMaxExecutionSteps(Long.parseLong(environment.get(STEP_LIMIT).toString()));
-      }
-
-      if (environment.containsKey(EXPIRATION_MS) && environment.get(EXPIRATION_MS) != null) {
-        thread.setExpirationMs(Long.parseLong(environment.get(EXPIRATION_MS).toString()));
-      }
-
-      try {
+      try (CurrentEvaluation ignored = CurrentEvaluation.enter(thread)) {
         starlarkOutput = prog.exec(module, thread);
+        if (computation != null) {
+          computation.run(module, loadedModules, thread);
+        }
       } catch (EvalException cause) {
+        recordFailure(failureOf(thread, cause));
         throw new StarlarkEvalWrapper.Exc.RuntimeEvalException(cause, thread);
+      } finally {
+        if (libraryFile) {
+          libraryInitSteps += thread.getExecutedSteps();
+        } else {
+          evaluationSteps += thread.getExecutedSteps();
+        }
       }
 
-      // Set some statistical information
-      module.setGlobal(EXECUTION_STEPS, thread.getExecutedSteps());
+      lastExpirationMs = thread.getExpirationMs();
     }
-    if (content instanceof ResourceContentStarFile) {
+    if (libraryFile) {
       moduleCache.put(
           content.path(), options, getLarkySemantics(), module, prog.predeclaredNames(),
           getEnvironment(), loadedModules);
@@ -250,10 +473,7 @@ public final class LarkyEvaluator {
         else if (isNativeJavaModule(targetModule)) {
           loadedModule = fromNativeModule(targetModule);
         } else {
-          checkNotTestOnly(moduleToLoad, targetModule);
-          // try to load from directory...
-          ResourceContentStarFile starFile = ResourceContentStarFile.buildStarFile(moduleToLoad);
-          loadedModule = evaluator.eval(starFile).module();
+          loadedModule = evaluator.eval(libraryFile(moduleToLoad, targetModule)).module();
         }
 
       } catch (IOException | InterruptedException | EvalException e) {
@@ -265,6 +485,23 @@ public final class LarkyEvaluator {
                 this.content.path()), e);
       }
       return loadedModule;
+    }
+
+    /**
+     * The file of the Larky module {@code moduleToLoad}. A module Larky does not have, or one scripts
+     * may not load, is the script's error; failing to read one that exists is Larky's.
+     */
+    private ResourceContentStarFile libraryFile(String moduleToLoad, String targetModule)
+        throws EvalException {
+      try {
+        checkNotTestOnly(moduleToLoad, targetModule);
+        return ResourceContentStarFile.buildStarFile(moduleToLoad);
+      } catch (EvalException e) {
+        if (!(e.getCause() instanceof IOException)) {
+          evaluator.recordFailure(EvaluationMetadata.Outcome.SCRIPT_ERROR);
+        }
+        throw e;
+      }
     }
 
     /**
@@ -321,13 +558,13 @@ public final class LarkyEvaluator {
 
 
     // Wrapper modules for native modules, which are process-wide singletons: one wrapper each.
-    private static final java.util.concurrent.ConcurrentHashMap<java.util.List<Object>, Module>
-        NATIVE_WRAPPERS = new java.util.concurrent.ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<List<Object>, Module>
+        NATIVE_WRAPPERS = new ConcurrentHashMap<>();
 
     @NotNull
     private Module fromNativeModule(String moduleToLoad) throws IOException, InterruptedException {
-      java.util.List<Object> key =
-          java.util.Arrays.asList(
+      List<Object> key =
+          Arrays.asList(
               moduleToLoad,
               System.identityHashCode(nativeJavaModule.get(moduleToLoad)),
               nativeJavaModule.get(moduleToLoad),
@@ -357,23 +594,22 @@ public final class LarkyEvaluator {
       // To circumvent around this limitation, we create an in-memory module and just evaluate it
       // to export the methods.
       // TODO(mahmoudimus): Move this to ModuleSupplier?
-      try (Mutability mu = Mutability.create("InMemoryNativeModule")) {
-        StarlarkThread thread = StarlarkThread.createTransient(mu, evaluator.getLarkySemantics());
-        try {
-          // Not Starlark.execFile, which would type-check this generated file when the
-          // semantics enable type checking (its options do not allow type syntax).
-          Starlark.execFileProgram(
-              Program.compileFile(
-                  StarlarkFile.parse(
-                      ParserInput.fromString(
-                          String.format("%1$s = _%1$s", moduleToLoad), "<builtin>"),
-                      evaluator.getStarlarkValidationOptions()),
-                  newModule),
-              newModule,
-              thread);
-        } catch (InterruptedException | EvalException | SyntaxError.Exception e) {
-          throw new StarlarkEvalWrapper.Exc.RuntimeEvalException(e, thread);
-        }
+      // This generated program only binds an existing value.
+      StarlarkThread thread =
+          StarlarkThread.createTransient(Mutability.IMMUTABLE, evaluator.getLarkySemantics());
+      try (CurrentEvaluation ignored = CurrentEvaluation.enter(thread)) {
+        // Compile directly to keep the generated file independent of script type checking.
+        Starlark.execFileProgram(
+            Program.compileFile(
+                StarlarkFile.parse(
+                    ParserInput.fromString(
+                        String.format("%1$s = _%1$s", moduleToLoad), "<builtin>"),
+                    evaluator.getStarlarkValidationOptions()),
+                newModule),
+            newModule,
+            thread);
+      } catch (InterruptedException | EvalException | SyntaxError.Exception e) {
+        throw new StarlarkEvalWrapper.Exc.RuntimeEvalException(e, thread);
       }
       return newModule;
     }
@@ -389,7 +625,7 @@ public final class LarkyEvaluator {
     return ProgramCache.getScript(
         content.cacheNamespace(),
         content.path(),
-        new String(bytes, java.nio.charset.StandardCharsets.UTF_8),
+        new String(bytes, StandardCharsets.UTF_8),
         module,
         options,
         getLarkySemantics(),
@@ -510,8 +746,8 @@ public final class LarkyEvaluator {
   // The bindings of each built-in module class. The classes are stateless (no fields), so one
   // instance per process serves every evaluation; sharing them is what lets cached modules, which
   // capture these values, be reused across evaluations (see ModuleCache).
-  private static final java.util.concurrent.ConcurrentHashMap<Class<?>, ImmutableMap<String, Object>>
-      BUILTIN_BINDINGS = new java.util.concurrent.ConcurrentHashMap<>();
+  private static final ConcurrentHashMap<Class<?>, ImmutableMap<String, Object>>
+      BUILTIN_BINDINGS = new ConcurrentHashMap<>();
 
   private static ImmutableMap<String, Object> builtinBindings(Class<?> module) {
     ImmutableMap.Builder<String, Object> envBuilder = ImmutableMap.builder();
@@ -530,9 +766,9 @@ public final class LarkyEvaluator {
 
   // The merged bindings of each set of built-in module classes (every evaluation uses the same
   // few sets), so that an evaluation only adds its own globals to them.
-  private static final java.util.concurrent.ConcurrentHashMap<
-      com.google.common.collect.ImmutableList<Class<?>>, ImmutableMap<String, Object>>
-      MERGED_BUILTIN_BINDINGS = new java.util.concurrent.ConcurrentHashMap<>();
+  private static final ConcurrentHashMap<
+      ImmutableList<Class<?>>, ImmutableMap<String, Object>>
+      MERGED_BUILTIN_BINDINGS = new ConcurrentHashMap<>();
 
   private static ImmutableMap<String, Object> mergedBuiltinBindings(
       Iterable<Class<?>> globalModules) {
@@ -549,7 +785,7 @@ public final class LarkyEvaluator {
       Map<String, Object> globals) {
     return ImmutableMap.<String, Object>builder()
         .putAll(MERGED_BUILTIN_BINDINGS.computeIfAbsent(
-            com.google.common.collect.ImmutableList.copyOf(globalModules),
+            ImmutableList.copyOf(globalModules),
             LarkyEvaluator::mergedBuiltinBindings))
         .putAll(globals)
         .buildKeepingLast();

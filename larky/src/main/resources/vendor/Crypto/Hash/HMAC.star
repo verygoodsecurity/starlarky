@@ -33,6 +33,7 @@
 # Ported from pycryptodome 3.10.0-3.10.1, pinned to 3.10.1 (339259c): lib/Crypto/Hash/HMAC.py. See larky/src/main/resources/VENDORED.md.
 
 load("@stdlib//larky", larky="larky")
+load("@stdlib//jcrypto", _JCrypto="jcrypto")
 load("@stdlib//builtins","builtins")
 load("@stdlib//binascii", unhexlify="unhexlify", hexlify="hexlify")
 load("@vendor//Crypto/Hash/MD5", MD5="MD5")
@@ -238,6 +239,10 @@ def new(key, msg=b"", digestmod=None):
             An :class:`HMAC` object
 
     """
+    # With one of Larky's hash modules (built by _JCrypto.Hash.hash_module), the same HMAC in Java.
+    hmac = _JCrypto.Hash.hmac_new(_HMAC, key, msg, MD5 if digestmod == None else digestmod)
+    if hmac != None:
+        return hmac
     return _HMAC(key, msg, digestmod)
 
 

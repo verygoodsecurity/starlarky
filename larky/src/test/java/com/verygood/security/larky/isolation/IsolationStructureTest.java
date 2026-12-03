@@ -15,6 +15,7 @@
  */
 package com.verygood.security.larky.isolation;
 
+import static com.google.common.truth.Truth.assertThat;
 import static com.google.common.truth.Truth.assertWithMessage;
 
 import java.io.IOException;
@@ -111,6 +112,7 @@ public class IsolationStructureTest {
   private static final String STARLARK_VALUE = "net/starlark/java/eval/StarlarkValue";
   private static final String FREEZABLE = "net/starlark/java/eval/Mutability$Freezable";
   private static final String THREAD = "net/starlark/java/eval/StarlarkThread";
+  private static final String CURRENT_EVALUATION = "com.verygood.security.larky.runtime.CurrentEvaluation";
   private static final String MUTABILITY_DESC = "Lnet/starlark/java/eval/Mutability;";
   private static final Set<String> IMMUTABLE_ANNOTATIONS =
       Set.of(
@@ -220,6 +222,8 @@ public class IsolationStructureTest {
     List<FieldInfo> fields = new ArrayList<>();
     boolean callsFreezeCheck;
     boolean annotatedImmutable;
+    /** Fields annotated Error Prone {@code @LazyInit}: a racy, idempotent lazy initialization. */
+    Set<String> lazyInit = new HashSet<>();
     /** static field name -> true while every <clinit> store is an immutable factory result. */
     Map<String, Boolean> immutableInit = new HashMap<>();
     /** static field name -> true while every <clinit> store is an empty immutable collection. */
@@ -317,7 +321,17 @@ public class IsolationStructureTest {
         continue;
       }
       for (FieldInfo f : instanceFieldsWithInherited(c)) {
-        if (!f.isFinal() || !isShareableField(f)) {
+        // @LazyInit (checked by Error Prone): a volatile field set once, racily, to an immutable value.
+        boolean lazy = c.lazyInit.contains(f.name()) && (f.access() & Opcodes.ACC_VOLATILE) != 0;
+        // PyRegex inserts each immutable RE2 Pattern into its private slot just once.
+        boolean regexVariants =
+            c.name.equals("com/verygood/security/larky/modules/re/PyRegex")
+                && f.name().equals("variants")
+                && f.isFinal()
+                && (f.access() & Opcodes.ACC_PRIVATE) != 0
+                && "Ljava/util/concurrent/atomic/AtomicReferenceArray<Lcom/google/re2j/Pattern;>;"
+                    .equals(f.signature());
+        if ((!f.isFinal() && !lazy) || (!regexVariants && !isShareableField(f))) {
           broken.add(c.name.replace('/', '.') + "#" + f.name() + ":" + f.typeName());
         }
       }
@@ -325,6 +339,28 @@ public class IsolationStructureTest {
     assertWithMessage("fields of @Immutable classes that are not final and shareable")
         .that(broken)
         .isEmpty();
+  }
+
+  /** The library types Error Prone treats as immutable are the ones listed, with a reason, in the
+   * checked-in file (larky/src/main/config/known-immutable-types.txt). */
+  @Test
+  public void knownImmutableTypesMatchTheirReasons() throws Exception {
+    Path larky = basedir();
+    TreeSet<String> listed = new TreeSet<>();
+    for (String line :
+        Files.readAllLines(larky.resolve("src/main/config/known-immutable-types.txt"))) {
+      if (line.isBlank() || line.startsWith("#")) {
+        continue;
+      }
+      String[] p = line.split("\t", 2);
+      assertWithMessage("a reason for %s", p[0]).that(p.length == 2 && !p[1].isBlank()).isTrue();
+      listed.add(p[0]);
+    }
+    String pom = Files.readString(larky.resolve("pom.xml"));
+    Matcher m =
+        Pattern.compile("-XepOpt:Immutable:KnownImmutable=([^\\s<]+)").matcher(pom);
+    assertWithMessage("-XepOpt:Immutable:KnownImmutable in larky/pom.xml").that(m.find()).isTrue();
+    assertThat(new TreeSet<>(List.of(m.group(1).split(",")))).isEqualTo(listed);
   }
 
   @Test
@@ -668,8 +704,11 @@ public class IsolationStructureTest {
     return result;
   }
 
+  // The larky module directory. Maven sets basedir; run from the repository root (an IDE, say), the
+  // module is its larky subdirectory.
   private static Path basedir() {
-    return Paths.get(System.getProperty("basedir", System.getProperty("user.dir"))).toAbsolutePath();
+    Path dir = Paths.get(System.getProperty("basedir", System.getProperty("user.dir"))).toAbsolutePath();
+    return Files.isDirectory(dir.resolve("src/main/config")) ? dir : dir.resolve("larky");
   }
 
   private static Path codeSource(String className) throws ClassNotFoundException, URISyntaxException {
@@ -758,7 +797,15 @@ public class IsolationStructureTest {
           @Override
           public FieldVisitor visitField(int acc, String name, String desc, String sig, Object val) {
             ci.fields.add(new FieldInfo(name, desc, sig, acc));
-            return null;
+            return new FieldVisitor(Opcodes.ASM9) {
+              @Override
+              public AnnotationVisitor visitAnnotation(String adesc, boolean visible) {
+                if (adesc.equals("Lcom/google/errorprone/annotations/concurrent/LazyInit;")) {
+                  ci.lazyInit.add(name);
+                }
+                return null;
+              }
+            };
           }
 
           @Override
@@ -923,6 +970,13 @@ public class IsolationStructureTest {
             .that(p[2].trim().toUpperCase(java.util.Locale.ROOT).startsWith("TODO"))
             .isFalse();
         assertWithMessage("unknown kind on allowlist line %s", lineNo).that(KINDS).contains(p[0]);
+        // A StarlarkThread may be held only by CurrentEvaluation, which sets and restores the
+        // running thread around each evaluation. Anything else takes the thread as a parameter or
+        // reads CurrentEvaluation; there is no reason that makes a stored thread acceptable.
+        assertWithMessage(
+                "allowlist line %s: only CurrentEvaluation may hold a StarlarkThread", lineNo)
+            .that(!p[0].equals("THREAD") || p[1].startsWith(CURRENT_EVALUATION + "#"))
+            .isTrue();
         Violation v = new Violation(p[0], p[1]);
         assertWithMessage("duplicate allowlist entry on line %s: %s", lineNo, v)
             .that(out.put(v, p[2]))
