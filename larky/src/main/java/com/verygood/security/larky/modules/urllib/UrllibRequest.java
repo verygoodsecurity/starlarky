@@ -24,6 +24,7 @@ import net.starlark.java.annot.Param;
 import net.starlark.java.annot.StarlarkBuiltin;
 import net.starlark.java.annot.StarlarkMethod;
 import net.starlark.java.eval.Dict;
+import net.starlark.java.eval.DictLike;
 import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.Printer;
 import net.starlark.java.eval.Sequence;
@@ -376,6 +377,8 @@ public class UrllibRequest extends LarkyNativeObject {
 
   private static void mergeHeaders(Dict<Object, Object> merged, Object source, StarlarkThread thread)
       throws EvalException, InterruptedException {
+    // headers that stand in for a dict (VGSCIMultiDict) merge as that dict, as dict.update merges them
+    source = DictLike.orDict(source);
     if (source instanceof Map<?, ?> map) {
       chargeSteps(thread, map.size());
       merged.update(source, Dict.empty(), thread);

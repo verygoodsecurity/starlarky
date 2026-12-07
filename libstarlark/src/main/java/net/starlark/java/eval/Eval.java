@@ -522,12 +522,12 @@ final class Eval {
         break;
 
       case PIPE:
-        if (x instanceof Dict && y instanceof Map) {
+        if (x instanceof Dict && DictLike.orDict(y) instanceof Map<?, ?> yForm) {
           // dict |= map merges the contents of the second operand (usually a dict) into the first.
           @SuppressWarnings("unchecked")
           Dict<Object, Object> xDict = (Dict<Object, Object>) x;
           @SuppressWarnings("unchecked")
-          Map<Object, Object> yMap = (Map<Object, Object>) y;
+          Map<Object, Object> yMap = (Map<Object, Object>) yForm;
           xDict.putEntries(yMap);
           return xDict;
         } else if (x instanceof StarlarkSet<?> xSet && y instanceof Set<?> ySet) {

@@ -43,6 +43,7 @@ import java.util.Objects;
 import java.util.Set;
 import javax.annotation.Nullable;
 import net.starlark.java.eval.Dict;
+import net.starlark.java.eval.DictLike;
 import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.Mutability;
 import net.starlark.java.eval.Printer;
@@ -78,14 +79,15 @@ import net.starlark.java.eval.StarlarkValue;
  *   <li>its mutators throw {@link UnsupportedOperationException}: scripts change it through its
  *       Starlark methods, which check its mutability;
  *   <li>{@link #equals} and {@link #hashCode} are Starlark's {@code ==} and identity, not
- *       {@link Multimap#equals};
+ *       {@link Multimap#equals}: a multidict that replaced a dict ({@link #asDict}) equals a
+ *       {@link Map} as that dict;
  *   <li>{@link #keys()} and {@link #asMap()} are copies, not views;
  *   <li>a key that is an istr shows as its string in every view, since an istr's hash and equality
  *       are script code, which cannot run once the evaluation is over.
  * </ul>
  */
 public final class LarkyMultiDict extends LarkyNativeObject
-    implements LarkyCollection, ListMultimap<Object, Object> {
+    implements LarkyCollection, ListMultimap<Object, Object>, DictLike {
 
   /** {@code (identity, key, value)}: the identity is the key, or {@code key.title()} if case-insensitive. */
   private record Entry(Object identity, Object key, Object value, Object jkey, Object jid) {}
@@ -169,7 +171,11 @@ public final class LarkyMultiDict extends LarkyNativeObject
   private final boolean proxy;
   /** What a proxy's copy() calls with its items: the facade's MultiDict or CIMultiDict. */
   @Nullable private final Object proxyCopyClass;
-  /** str() lists the lines as {"key": repr(value), ...}, as VGSCIMultiDict's __str__ did. */
+  /**
+   * It replaced a dict (VGSCIMultiDict, which was a plain dict of headers): str() lists the lines as
+   * {"key": repr(value), ...}, as VGSCIMultiDict's __str__ did, and dict(), ==, | and json.dumps
+   * see it as {@link #asDict}.
+   */
   private final boolean dictStr;
 
   private LarkyMultiDict(
@@ -402,8 +408,10 @@ public final class LarkyMultiDict extends LarkyNativeObject
       if (overridden(PyProtocols.__EQ__)) {
         return Starlark.truth(callOverride(PyProtocols.__EQ__, obj));
       }
-      // As for any struct, == consults __eq__ only when the other side is a struct or multidict too.
-      if (!(obj instanceof SimpleStruct) && !(obj instanceof LarkyMultiDict)) {
+      // As for any struct, == consults __eq__ only when the other side is a struct or multidict too,
+      // or, for a multidict that replaced a dict, a dict.
+      if (!(obj instanceof SimpleStruct) && !(obj instanceof LarkyMultiDict)
+          && !(dictStr && obj instanceof Map)) {
         return false;
       }
       return eq(CurrentEvaluation.currentOrNull(), obj);
@@ -750,6 +758,10 @@ public final class LarkyMultiDict extends LarkyNativeObject
         }
       }
       return true;
+    }
+    if (dictStr && other instanceof Map<?, ?> map) {
+      // a multidict that replaced a dict equals a dict as that dict
+      return asDict().equals(map);
     }
     if (thread == null) {
       thread = CurrentEvaluation.requireThread();
@@ -1199,6 +1211,38 @@ public final class LarkyMultiDict extends LarkyNativeObject
         return store.entries.size();
       }
     };
+  }
+
+  /**
+   * For a multidict that replaced a dict: that dict, as a new frozen dict of each key, spelled as its first
+   * line spells it, to its value, or to its values' text joined with "," if it repeats, as repeated
+   * header lines are joined into one. {@code null} for any other multidict.
+   */
+  @Override
+  @Nullable
+  public Map<?, ?> asDict() {
+    if (!dictStr) {
+      return null;
+    }
+    // one step per line, as for every operation that visits the lines
+    charge(CurrentEvaluation.currentOrNull(), store.entries.size());
+    Map<Object, Object> dict = new LinkedHashMap<>();
+    for (Map.Entry<Object, Collection<Object>> e : asMap().entrySet()) {
+      Collection<Object> values = e.getValue();
+      if (values.size() == 1) {
+        dict.put(e.getKey(), values.iterator().next());
+        continue;
+      }
+      StringBuilder joined = new StringBuilder();
+      for (Object value : values) {
+        if (!joined.isEmpty()) {
+          joined.append(',');
+        }
+        joined.append(value instanceof String text ? text : Starlark.str(value, store.semantics));
+      }
+      dict.put(e.getKey(), joined.toString());
+    }
+    return Dict.immutableCopyOf(dict);
   }
 
   /** Each key, spelled as its first line spells it, with all its values: a copy. */

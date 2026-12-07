@@ -298,6 +298,7 @@ public abstract sealed class Dict<K, V>
   static void update(
       String funcname, Dict<Object, Object> dict, Object pairs, Map<String, Object> kwargs)
       throws EvalException {
+    pairs = DictLike.orDict(pairs);
     if (pairs instanceof Map) { // common case
       dict.putEntries((Map<?, ?>) pairs);
     } else {
@@ -764,7 +765,7 @@ public abstract sealed class Dict<K, V>
 
     @Override
     public boolean equals(Object o) {
-      return contents.equals(o);
+      return contents.equals(DictLike.orDict(o));
     }
   }
 
