@@ -44,6 +44,48 @@ def _test_read_and_write_back_keeps_every_value():
         [("Cache-Control", "no-cache,no-store, private"), ("Content-Type", "text/html")])
 
 
+def _test_empty_values_keep_their_place():
+    # a separator between every two lines, wherever the empty values are
+    cases = [
+        ([""], ""),
+        (["", "v"], ",v"),
+        (["", "", "v"], ",,v"),
+        (["a", "", "b"], "a,,b"),
+        (["a", "", ""], "a,,"),
+        (["", ""], ","),
+        (["", 1], ",1"),
+    ]
+    for values, field in cases:
+        headers = VGSCIMultiDict([("X-A", v) for v in values])
+        asserts.assert_that(headers["x-a"]).is_equal_to(field)
+        asserts.assert_that(headers.get("X-A")).is_equal_to(field)
+        asserts.assert_that(headers.setdefault("X-A", "unused")).is_equal_to(field)
+        asserts.assert_that(json.dumps(headers)).is_equal_to(json.dumps({"X-A": field}))
+        asserts.assert_that(headers.pop("X-A")).is_equal_to(field)
+
+
+def _test_equality_with_other_multidicts_is_symmetric():
+    # across classes, a multidict compares each line with the other's first value of the name (as
+    # before, and as Python's multidict does), in either order: headers' field value does not enter
+    for lines, other_lines, equal in [
+        ([("X-A", "v"), ("X-A", "v")], [("X-A", "v"), ("X-A", "v")], True),
+        ([("X-A", "v"), ("x-a", "w")], [("X-A", "v"), ("x-a", "w")], False),
+        # equal only if headers' field value "v,w" were compared
+        ([("X-A", "v"), ("X-A", "w")], [("X-A", "v,w"), ("x-a", "v,w")], False),
+    ]:
+        headers = VGSCIMultiDict(lines)
+        plain = CIMultiDict(other_lines)
+        asserts.assert_that(headers == plain).is_equal_to(equal)
+        asserts.assert_that(plain == headers).is_equal_to(equal)
+        asserts.assert_that(headers != plain).is_equal_to(not equal)
+        asserts.assert_that(plain != headers).is_equal_to(not equal)
+
+    # a get set on the instance is still what the other side calls
+    headers = VGSCIMultiDict([("X-A", "v"), ("X-A", "w")])
+    headers.get = lambda key, default = None: "v,w"
+    asserts.assert_that(CIMultiDict([("X-A", "v,w"), ("x-a", "v,w")]) == headers).is_true()
+
+
 def _test_setdefault_reads_the_field_value():
     headers = _cache_control()
     asserts.assert_that(headers.setdefault("Cache-Control", "private")).is_equal_to("no-cache,no-store")
@@ -110,6 +152,8 @@ def _suite():
     _suite = unittest.TestSuite()
     _suite.addTest(unittest.FunctionTestCase(_test_a_name_reads_as_its_field_value))
     _suite.addTest(unittest.FunctionTestCase(_test_read_and_write_back_keeps_every_value))
+    _suite.addTest(unittest.FunctionTestCase(_test_empty_values_keep_their_place))
+    _suite.addTest(unittest.FunctionTestCase(_test_equality_with_other_multidicts_is_symmetric))
     _suite.addTest(unittest.FunctionTestCase(_test_setdefault_reads_the_field_value))
     _suite.addTest(unittest.FunctionTestCase(_test_request_header_helpers))
     _suite.addTest(unittest.FunctionTestCase(_test_pop_removes_every_line))

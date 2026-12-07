@@ -6,6 +6,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.StringJoiner;
 import javax.annotation.Nullable;
 import net.starlark.java.eval.Dict;
 import net.starlark.java.eval.EvalException;
@@ -91,12 +92,10 @@ public final class LarkyHttpMultiDict extends LarkyMultiDict implements Starlark
     if (values.size() == 1) {
       return values.get(0);
     }
-    StringBuilder text = new StringBuilder();
+    // a separator between every two lines, so empty values keep their place: "", "v" is ",v"
+    StringJoiner text = new StringJoiner(",");
     for (Object value : values) {
-      if (!text.isEmpty()) {
-        text.append(',');
-      }
-      text.append(value instanceof String s ? s : Starlark.str(value, semantics()));
+      text.add(value instanceof String s ? s : Starlark.str(value, semantics()));
     }
     return text.toString();
   }

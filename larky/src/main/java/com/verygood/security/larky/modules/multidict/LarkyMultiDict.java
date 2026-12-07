@@ -793,6 +793,13 @@ public class LarkyMultiDict extends LarkyNativeObject
       Object nv;
       if (other instanceof Dict<?, ?> d) {
         nv = d.containsKey(e.key()) ? d.get(e.key()) : null;
+      } else if (other instanceof LarkyMultiDict md && !md.overridden(Method.GET.starlarkName)) {
+        // another multidict: its first value, as get() reads it on every multidict but HTTP headers, whose get()
+        // reads the field value; so a == b and b == a agree
+        nv = md.getone(thread, e.key(), MISSING);
+        if (nv == MISSING) {
+          nv = null;
+        }
       } else {
         nv = Starlark.call(thread, get, ImmutableList.of(e.key(), MISSING), ImmutableMap.of());
         if (nv == MISSING) {
