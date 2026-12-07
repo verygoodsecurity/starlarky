@@ -522,6 +522,10 @@ final class Eval {
         break;
 
       case PIPE:
+        if (x instanceof DictLike like && like.updateInPlace(y, fr.thread)) {
+          // a stand-in for a dict |= y updates it in place, as for a dict
+          return x;
+        }
         if (x instanceof Dict && DictLike.orDict(y) instanceof Map<?, ?> yForm) {
           // dict |= map merges the contents of the second operand (usually a dict) into the first.
           @SuppressWarnings("unchecked")

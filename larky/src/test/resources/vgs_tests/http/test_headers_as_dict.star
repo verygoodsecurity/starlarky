@@ -63,6 +63,14 @@ def _test_equality():
     asserts.assert_that(_repeated().__eq__({"Set-Cookie": "a=1,b=2", "X-A": "1"})).is_true()
     asserts.assert_that(_repeated()).is_equal_to({"Set-Cookie": "a=1,b=2", "X-A": "1"})
     asserts.assert_that({"X-A": "1"} in [_headers(), {"X-A": "1"}]).is_true()
+    asserts.assert_that(operator.eq({"Set-Cookie": "a=1,b=2", "X-A": "1"}, _repeated())).is_true()
+    asserts.assert_that(operator.ne({"X-A": "1"}, _repeated())).is_true()
+
+    # an instance that overrides __eq__ decides for itself, in either order
+    headers = _headers()
+    headers.__eq__ = lambda other: False
+    asserts.assert_that(headers == {"X-A": "1", "Set-Cookie": "a=1"}).is_false()
+    asserts.assert_that({"X-A": "1", "Set-Cookie": "a=1"} == headers).is_false()
 
     # between multidicts, == still compares their lines
     asserts.assert_that(_headers() == VGSCIMultiDict([("X-A", "1"), ("Set-Cookie", "a=1")])).is_true()
@@ -83,6 +91,16 @@ def _test_union():
     alias = d
     d |= _headers()
     asserts.assert_that(alias).is_equal_to({"X-D": "4", "X-A": "1", "Set-Cookie": "a=1"})
+
+    # and the headers in place, as dict.update did: a name it sets replaces all its lines
+    r = VGSHttpResponse(b"x", headers={"X-A": "1"}, status_code=200)
+    headers = r.headers
+    headers |= {"x-a": "2", "X-B": "3"}
+    asserts.assert_that(r.headers).is_equal_to({"x-a": "2", "X-B": "3"})
+    asserts.assert_that(r.headers.getall("X-A")).is_equal_to(["2"])
+    headers = _repeated()
+    asserts.assert_that(operator.ior(headers, {"Set-Cookie": "c=3"})).is_equal_to({"X-A": "1", "Set-Cookie": "c=3"})
+    asserts.assert_that(headers.getall("set-cookie")).is_equal_to(["c=3"])
 
 
 def _test_values_that_are_not_strings():

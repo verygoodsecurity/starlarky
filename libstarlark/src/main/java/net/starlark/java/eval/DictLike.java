@@ -21,7 +21,7 @@ import javax.annotation.Nullable;
  * A Starlark value that stands in for a dict it replaced, such as a header multidict that used to
  * be a plain dict. Where a dict is expected, {@code dict(x)}, {@code d.update(x)}, {@code d == x}
  * (a dict's {@code equals}, also inside lists, tuples and dicts), {@code x | d}, {@code d | x} and
- * {@code d |= x} use {@link #asDict} in its place. {@code x == d} is {@code x}'s own {@code equals},
+ * {@code d |= x} use {@link #asDict} in its place, and {@code x |= d} is {@link #updateInPlace}. {@code x == d} is {@code x}'s own {@code equals},
  * which should agree.
  */
 public interface DictLike extends StarlarkValue {
@@ -32,6 +32,15 @@ public interface DictLike extends StarlarkValue {
    */
   @Nullable
   Map<?, ?> asDict();
+
+  /**
+   * {@code x |= other} with this value on the left: updates this value in place, as {@code
+   * dict.update} updates a dict, and returns true; or returns false if this value has no in-place
+   * update, and {@code |=} then makes a new dict.
+   */
+  default boolean updateInPlace(Object other, StarlarkThread thread) throws EvalException {
+    return false;
+  }
 
   /** {@code x}'s {@link #asDict} if it has one, otherwise {@code x}. */
   static Object orDict(Object x) {

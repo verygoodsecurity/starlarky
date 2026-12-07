@@ -72,6 +72,20 @@ public final class DictLikeTest {
   }
 
   @Test
+  public void aFrozenDictOfAnySizeEqualsItsDict() throws Exception {
+    for (int size : new int[] {0, 1, 2, 3, 9}) {
+      java.util.LinkedHashMap<String, Object> contents = new java.util.LinkedHashMap<>();
+      for (int i = 0; i < size; i++) {
+        contents.put("k" + i, StarlarkInt.of(i));
+      }
+      ev.update("x", new Stub(contents)).update("frozen", Dict.immutableCopyOf(contents));
+      assertThat(ev.eval("frozen == x")).isEqualTo(true);
+      assertThat(ev.eval("[frozen] == [x]")).isEqualTo(true);
+      assertThat(ev.eval("frozen != x")).isEqualTo(false);
+    }
+  }
+
+  @Test
   public void unionTakesItsDict() throws Exception {
     withStubs();
     assertThat(ev.eval("x | {'b': 9, 'c': 3} == {'a': 1, 'b': 9, 'c': 3}")).isEqualTo(true);

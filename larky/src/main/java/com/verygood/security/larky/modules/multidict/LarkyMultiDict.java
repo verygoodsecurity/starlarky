@@ -411,7 +411,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
       // As for any struct, == consults __eq__ only when the other side is a struct or multidict too,
       // or, for a multidict that replaced a dict, a dict.
       if (!(obj instanceof SimpleStruct) && !(obj instanceof LarkyMultiDict)
-          && !(dictStr && obj instanceof Map)) {
+          && !(obj instanceof Map && standsInForDict())) {
         return false;
       }
       return eq(CurrentEvaluation.currentOrNull(), obj);
@@ -759,7 +759,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
       }
       return true;
     }
-    if (dictStr && other instanceof Map<?, ?> map) {
+    if (other instanceof Map<?, ?> map && standsInForDict()) {
       // a multidict that replaced a dict equals a dict as that dict
       return asDict().equals(map);
     }
@@ -1216,12 +1216,13 @@ public final class LarkyMultiDict extends LarkyNativeObject
   /**
    * For a multidict that replaced a dict: that dict, as a new frozen dict of each key, spelled as its first
    * line spells it, to its value, or to its values' text joined with "," if it repeats, as repeated
-   * header lines are joined into one. {@code null} for any other multidict.
+   * header lines are joined into one. {@code null} for any other multidict, or one that overrides
+   * {@code __eq__} or {@code items}.
    */
   @Override
   @Nullable
   public Map<?, ?> asDict() {
-    if (!dictStr) {
+    if (!standsInForDict()) {
       return null;
     }
     // one step per line, as for every operation that visits the lines
@@ -1243,6 +1244,29 @@ public final class LarkyMultiDict extends LarkyNativeObject
       dict.put(e.getKey(), joined.toString());
     }
     return Dict.immutableCopyOf(dict);
+  }
+
+  /**
+   * It replaced a dict and stands in for it: created with dict_str, and not overriding {@code
+   * __eq__} or {@code items}, with which an instance decides for itself.
+   */
+  private boolean standsInForDict() {
+    return dictStr && !overridden(PyProtocols.__EQ__) && !overridden(Method.ITEMS.starlarkName);
+  }
+
+  /** For a multidict that replaced a dict, {@code md |= other} is {@code md.update(other)}, as for that dict. */
+  @Override
+  public boolean updateInPlace(Object other, StarlarkThread thread) throws EvalException {
+    if (!standsInForDict()) {
+      return false;
+    }
+    try {
+      extend(Tuple.of(other), Dict.empty(), "update", true, thread);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw Starlark.errorf("interrupted");
+    }
+    return true;
   }
 
   /** Each key, spelled as its first line spells it, with all its values: a copy. */
