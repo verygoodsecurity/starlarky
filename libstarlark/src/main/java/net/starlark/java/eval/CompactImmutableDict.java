@@ -225,7 +225,6 @@ abstract sealed class CompactImmutableDict<K, V> extends Dict<K, V> {
       if (o == this) {
         return true;
       }
-      o = DictLike.orDict(o);
       return o instanceof Map<?, ?> m && m.isEmpty();
     }
   }
@@ -310,7 +309,6 @@ abstract sealed class CompactImmutableDict<K, V> extends Dict<K, V> {
       if (o == this) {
         return true;
       }
-      o = DictLike.orDict(o);
       if (!(o instanceof Map<?, ?> m)) {
         return false;
       }
@@ -417,7 +415,6 @@ abstract sealed class CompactImmutableDict<K, V> extends Dict<K, V> {
       if (o == this) {
         return true;
       }
-      o = DictLike.orDict(o);
       if (!(o instanceof Map<?, ?> m)) {
         return false;
       }
@@ -570,7 +567,6 @@ abstract sealed class CompactImmutableDict<K, V> extends Dict<K, V> {
       if (o == this) {
         return true;
       }
-      o = DictLike.orDict(o);
       if (!(o instanceof Map<?, ?> m)) {
         return false;
       }

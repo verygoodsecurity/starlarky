@@ -43,7 +43,6 @@ import java.util.Objects;
 import java.util.Set;
 import javax.annotation.Nullable;
 import net.starlark.java.eval.Dict;
-import net.starlark.java.eval.DictLike;
 import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.Mutability;
 import net.starlark.java.eval.Printer;
@@ -55,6 +54,7 @@ import net.starlark.java.eval.StarlarkList;
 import net.starlark.java.eval.StarlarkSemantics;
 import net.starlark.java.eval.StarlarkStrings;
 import net.starlark.java.eval.StarlarkThread;
+import net.starlark.java.lib.StarlarkEncodable;
 import net.starlark.java.eval.Tuple;
 import com.verygood.security.larky.modules.types.LarkyIterator;
 import com.verygood.security.larky.modules.types.LarkyObject;
@@ -79,15 +79,14 @@ import net.starlark.java.eval.StarlarkValue;
  *   <li>its mutators throw {@link UnsupportedOperationException}: scripts change it through its
  *       Starlark methods, which check its mutability;
  *   <li>{@link #equals} and {@link #hashCode} are Starlark's {@code ==} and identity, not
- *       {@link Multimap#equals}: a multidict that replaced a dict ({@link #asDict}) equals a
- *       {@link Map} as that dict;
+ *       {@link Multimap#equals};
  *   <li>{@link #keys()} and {@link #asMap()} are copies, not views;
  *   <li>a key that is an istr shows as its string in every view, since an istr's hash and equality
  *       are script code, which cannot run once the evaluation is over.
  * </ul>
  */
 public final class LarkyMultiDict extends LarkyNativeObject
-    implements LarkyCollection, ListMultimap<Object, Object>, DictLike {
+    implements LarkyCollection, ListMultimap<Object, Object>, StarlarkEncodable {
 
   /** {@code (identity, key, value)}: the identity is the key, or {@code key.title()} if case-insensitive. */
   private record Entry(Object identity, Object key, Object value, Object jkey, Object jid) {}
@@ -172,9 +171,8 @@ public final class LarkyMultiDict extends LarkyNativeObject
   /** What a proxy's copy() calls with its items: the facade's MultiDict or CIMultiDict. */
   @Nullable private final Object proxyCopyClass;
   /**
-   * It replaced a dict (VGSCIMultiDict, which was a plain dict of headers): str() lists the lines as
-   * {"key": repr(value), ...}, as VGSCIMultiDict's __str__ did, and dict(), ==, | and json.dumps
-   * see it as {@link #asDict}.
+   * HTTP headers (VGSCIMultiDict): str() lists the lines as {"key": repr(value), ...}, as
+   * VGSCIMultiDict's __str__ did, and a name's value is its field value ({@link #fieldValue}).
    */
   private final boolean dictStr;
 
@@ -286,7 +284,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
     if (overridden(PyProtocols.__GETITEM__)) {
       return LarkyCollection.super.getIndex(thread, semantics, key);
     }
-    return getone(thread, key, null);
+    return dictStr ? fieldValue(thread, key, null) : getone(thread, key, null);
   }
 
   @Override
@@ -408,10 +406,8 @@ public final class LarkyMultiDict extends LarkyNativeObject
       if (overridden(PyProtocols.__EQ__)) {
         return Starlark.truth(callOverride(PyProtocols.__EQ__, obj));
       }
-      // As for any struct, == consults __eq__ only when the other side is a struct or multidict too,
-      // or, for a multidict that replaced a dict, a dict.
-      if (!(obj instanceof SimpleStruct) && !(obj instanceof LarkyMultiDict)
-          && !(obj instanceof Map && standsInForDict())) {
+      // As for any struct, == consults __eq__ only when the other side is a struct or multidict too.
+      if (!(obj instanceof SimpleStruct) && !(obj instanceof LarkyMultiDict)) {
         return false;
       }
       return eq(CurrentEvaluation.currentOrNull(), obj);
@@ -456,10 +452,12 @@ public final class LarkyMultiDict extends LarkyNativeObject
       }
       case GET -> {
         Object[] a = Args.bind(fn, args, kwargs, 1, "key", "default");
-        return getone(thread, a[0], a[1] == null ? Starlark.NONE : a[1]);
+        Object dflt = a[1] == null ? Starlark.NONE : a[1];
+        return dictStr ? fieldValue(thread, a[0], dflt) : getone(thread, a[0], dflt);
       }
       case GETITEM -> {
-        return getone(thread, Args.bind(fn, args, kwargs, 1, "key")[0], null);
+        Object key = Args.bind(fn, args, kwargs, 1, "key")[0];
+        return dictStr ? fieldValue(thread, key, null) : getone(thread, key, null);
       }
       case ITER -> {
         Args.bind(fn, args, kwargs, 0);
@@ -541,9 +539,13 @@ public final class LarkyMultiDict extends LarkyNativeObject
         Object[] a = Args.bind(fn, args, kwargs, 1, "key", "default");
         return setdefault(thread, a[0], a[1] == null ? Starlark.NONE : a[1]);
       }
-      case POPONE, POP -> {
+      case POPONE -> {
         Object[] a = Args.bind(fn, args, kwargs, 1, "key", "default");
         return popone(thread, a[0], a[1]);
+      }
+      case POP -> {
+        Object[] a = Args.bind(fn, args, kwargs, 1, "key", "default");
+        return dictStr ? popField(thread, a[0], a[1]) : popone(thread, a[0], a[1]);
       }
       case POPALL -> {
         Object[] a = Args.bind(fn, args, kwargs, 1, "key", "default");
@@ -656,6 +658,80 @@ public final class LarkyMultiDict extends LarkyNativeObject
     throw keyNotFound(thread, key);
   }
 
+  /**
+   * For HTTP headers, a name's value: its field value, as HTTP combines several lines of one name
+   * (RFC 9110, section 5.3), and as the dict that headers were before held it: one line's value as
+   * it is, or every line's value, in order, joined with ",". So {@code h[k]}, {@code get}, {@code
+   * setdefault} and {@code pop} read every line of a name, as {@code h[k] = v} replaces every line of it; {@code getone},
+   * {@code getall} and the views still see the lines.
+   */
+  private Object fieldValue(StarlarkThread thread, Object key, @Nullable Object dflt)
+      throws EvalException {
+    Object identity = identityUnchecked(thread, key);
+    charge(thread, store.entries.size());
+    List<Object> values = new ArrayList<>(1);
+    for (Entry e : store.entries) {
+      if (same(e.identity(), identity)) {
+        values.add(e.value());
+      }
+    }
+    if (values.isEmpty()) {
+      if (dflt != null) {
+        return dflt;
+      }
+      throw keyNotFound(thread, key);
+    }
+    return joined(values);
+  }
+
+  /** One value as it is; several as their text joined with ",", as repeated header lines combine. */
+  private Object joined(List<Object> values) {
+    if (values.size() == 1) {
+      return values.get(0);
+    }
+    StringBuilder text = new StringBuilder();
+    for (Object value : values) {
+      if (!text.isEmpty()) {
+        text.append(',');
+      }
+      text.append(value instanceof String s ? s : Starlark.str(value, store.semantics));
+    }
+    return text.toString();
+  }
+
+  /** For HTTP headers, {@code pop}: removes every line of a name and returns its field value. */
+  private Object popField(StarlarkThread thread, Object key, @Nullable Object dflt)
+      throws EvalException {
+    Object value = fieldValue(thread, key, MISSING);
+    if (value == MISSING) {
+      if (dflt != null) {
+        return dflt;
+      }
+      throw keyError(thread, key);
+    }
+    popall(thread, key, null);
+    return value;
+  }
+
+  /**
+   * json.dumps of HTTP headers: an object of each name, spelled as its first line spells it, to its
+   * field value, as the dict that headers were before encoded. Any other multidict is not JSON
+   * serializable, as before.
+   */
+  @Override
+  public Object objectForEncoding(StarlarkSemantics semantics) {
+    if (!dictStr) {
+      return this;
+    }
+    // one step per line, as for every operation that visits the lines
+    charge(CurrentEvaluation.currentOrNull(), store.entries.size());
+    Map<Object, Object> fields = new LinkedHashMap<>();
+    for (Map.Entry<Object, Collection<Object>> e : asMap().entrySet()) {
+      fields.put(e.getKey(), joined(new ArrayList<>(e.getValue())));
+    }
+    return Dict.immutableCopyOf(fields);
+  }
+
   private Object getone(StarlarkThread thread, Object key, @Nullable Object dflt)
       throws EvalException {
     Object identity = identityUnchecked(thread, key);
@@ -758,10 +834,6 @@ public final class LarkyMultiDict extends LarkyNativeObject
         }
       }
       return true;
-    }
-    if (other instanceof Map<?, ?> map && standsInForDict()) {
-      // a multidict that replaced a dict equals a dict as that dict
-      return asDict().equals(map);
     }
     if (thread == null) {
       thread = CurrentEvaluation.requireThread();
@@ -1001,6 +1073,15 @@ public final class LarkyMultiDict extends LarkyNativeObject
 
   private Object setdefault(StarlarkThread thread, Object key, Object dflt)
       throws EvalException, InterruptedException {
+    if (dictStr) {
+      // HTTP headers: a present name's field value, as get() reads it
+      Object value = fieldValue(thread, key, MISSING);
+      if (value != MISSING) {
+        return value;
+      }
+      add(thread, key, dflt);
+      return dflt;
+    }
     Object identity = identity(thread, key);
     charge(thread, store.entries.size());
     for (Entry e : store.entries) {
@@ -1211,62 +1292,6 @@ public final class LarkyMultiDict extends LarkyNativeObject
         return store.entries.size();
       }
     };
-  }
-
-  /**
-   * For a multidict that replaced a dict: that dict, as a new frozen dict of each key, spelled as its first
-   * line spells it, to its value, or to its values' text joined with "," if it repeats, as repeated
-   * header lines are joined into one. {@code null} for any other multidict, or one that overrides
-   * {@code __eq__} or {@code items}.
-   */
-  @Override
-  @Nullable
-  public Map<?, ?> asDict() {
-    if (!standsInForDict()) {
-      return null;
-    }
-    // one step per line, as for every operation that visits the lines
-    charge(CurrentEvaluation.currentOrNull(), store.entries.size());
-    Map<Object, Object> dict = new LinkedHashMap<>();
-    for (Map.Entry<Object, Collection<Object>> e : asMap().entrySet()) {
-      Collection<Object> values = e.getValue();
-      if (values.size() == 1) {
-        dict.put(e.getKey(), values.iterator().next());
-        continue;
-      }
-      StringBuilder joined = new StringBuilder();
-      for (Object value : values) {
-        if (!joined.isEmpty()) {
-          joined.append(',');
-        }
-        joined.append(value instanceof String text ? text : Starlark.str(value, store.semantics));
-      }
-      dict.put(e.getKey(), joined.toString());
-    }
-    return Dict.immutableCopyOf(dict);
-  }
-
-  /**
-   * It replaced a dict and stands in for it: created with dict_str, and not overriding {@code
-   * __eq__} or {@code items}, with which an instance decides for itself.
-   */
-  private boolean standsInForDict() {
-    return dictStr && !overridden(PyProtocols.__EQ__) && !overridden(Method.ITEMS.starlarkName);
-  }
-
-  /** For a multidict that replaced a dict, {@code md |= other} is {@code md.update(other)}, as for that dict. */
-  @Override
-  public boolean updateInPlace(Object other, StarlarkThread thread) throws EvalException {
-    if (!standsInForDict()) {
-      return false;
-    }
-    try {
-      extend(Tuple.of(other), Dict.empty(), "update", true, thread);
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
-      throw Starlark.errorf("interrupted");
-    }
-    return true;
   }
 
   /** Each key, spelled as its first line spells it, with all its values: a copy. */

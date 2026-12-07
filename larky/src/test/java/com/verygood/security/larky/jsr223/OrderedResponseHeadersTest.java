@@ -87,7 +87,8 @@ public class OrderedResponseHeadersTest {
         ])
         items = response.headers.items()
         cookies = response.get_all_headers("SET-COOKIE")
-        first = response.headers["sEt-CoOkIe"]
+        first = response.headers.getone("sEt-CoOkIe")
+        field = response.headers["sEt-CoOkIe"]
         missing = response.get_all_headers("missing")
         """.formatted(COOKIE_WITH_EXPIRES));
     assertThat(result.getGlobalEnvironmentVariable("items", List.class))
@@ -101,6 +102,10 @@ public class OrderedResponseHeadersTest {
         .inOrder();
     assertThat(result.getGlobalEnvironmentVariable("first", Object.class))
         .isEqualTo(COOKIE_WITH_EXPIRES);
+    // h[name] is the field value: every line, joined with "," as the dict headers were joined; Set-Cookie lines are
+    // read apart with get_all_headers (or getall)
+    assertThat(result.getGlobalEnvironmentVariable("field", Object.class))
+        .isEqualTo(COOKIE_WITH_EXPIRES + ",b=2");
     assertThat(result.getGlobalEnvironmentVariable("missing", List.class)).isEmpty();
   }
 

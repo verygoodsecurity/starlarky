@@ -111,8 +111,8 @@ final class EvalUtils {
             // int | int
             return StarlarkInt.or((StarlarkInt) x, (StarlarkInt) y);
           }
-        } else if (DictLike.orDict(x) instanceof Map<?, ?> xMap) {
-          if (DictLike.orDict(y) instanceof Map<?, ?> yMap) {
+        } else if (x instanceof Map<?, ?> xMap) {
+          if (y instanceof Map<?, ?> yMap) {
             // map | map (usually dicts)
             LinkedHashMap<Object, Object> union = new LinkedHashMap<>(xMap);
             union.putAll(yMap);

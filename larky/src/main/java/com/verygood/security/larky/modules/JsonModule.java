@@ -28,7 +28,6 @@ import net.starlark.java.annot.Param;
 import net.starlark.java.annot.StarlarkBuiltin;
 import net.starlark.java.annot.StarlarkMethod;
 import net.starlark.java.eval.Dict;
-import net.starlark.java.eval.DictLike;
 import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.Mutability;
 import net.starlark.java.eval.Starlark;
@@ -204,9 +203,6 @@ public final class JsonModule implements StarlarkValue {
         out.append(x.toString()); // always contains a decimal point or exponent
         return;
       }
-
-      // a stand-in for a dict, such as the header multidict that replaced one, encodes as that dict
-      x = DictLike.orDict(x);
 
       // e.g. dict (must have string keys)
       if (x instanceof Map) {

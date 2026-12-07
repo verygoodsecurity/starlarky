@@ -522,16 +522,12 @@ final class Eval {
         break;
 
       case PIPE:
-        if (x instanceof DictLike like && like.updateInPlace(y, fr.thread)) {
-          // a stand-in for a dict |= y updates it in place, as for a dict
-          return x;
-        }
-        if (x instanceof Dict && DictLike.orDict(y) instanceof Map<?, ?> yForm) {
+        if (x instanceof Dict && y instanceof Map) {
           // dict |= map merges the contents of the second operand (usually a dict) into the first.
           @SuppressWarnings("unchecked")
           Dict<Object, Object> xDict = (Dict<Object, Object>) x;
           @SuppressWarnings("unchecked")
-          Map<Object, Object> yMap = (Map<Object, Object>) yForm;
+          Map<Object, Object> yMap = (Map<Object, Object>) y;
           xDict.putEntries(yMap);
           return xDict;
         } else if (x instanceof StarlarkSet<?> xSet && y instanceof Set<?> ySet) {
