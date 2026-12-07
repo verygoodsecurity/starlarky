@@ -54,7 +54,6 @@ import net.starlark.java.eval.StarlarkList;
 import net.starlark.java.eval.StarlarkSemantics;
 import net.starlark.java.eval.StarlarkStrings;
 import net.starlark.java.eval.StarlarkThread;
-import net.starlark.java.lib.StarlarkEncodable;
 import net.starlark.java.eval.Tuple;
 import com.verygood.security.larky.modules.types.LarkyIterator;
 import com.verygood.security.larky.modules.types.LarkyObject;
@@ -85,8 +84,8 @@ import net.starlark.java.eval.StarlarkValue;
  *       are script code, which cannot run once the evaluation is over.
  * </ul>
  */
-public final class LarkyMultiDict extends LarkyNativeObject
-    implements LarkyCollection, ListMultimap<Object, Object>, StarlarkEncodable {
+public class LarkyMultiDict extends LarkyNativeObject
+    implements LarkyCollection, ListMultimap<Object, Object> {
 
   /** {@code (identity, key, value)}: the identity is the key, or {@code key.title()} if case-insensitive. */
   private record Entry(Object identity, Object key, Object value, Object jkey, Object jid) {}
@@ -170,27 +169,24 @@ public final class LarkyMultiDict extends LarkyNativeObject
   private final boolean proxy;
   /** What a proxy's copy() calls with its items: the facade's MultiDict or CIMultiDict. */
   @Nullable private final Object proxyCopyClass;
-  /**
-   * HTTP headers (VGSCIMultiDict): str() lists the lines as {"key": repr(value), ...}, as
-   * VGSCIMultiDict's __str__ did, and a name's value is its field value ({@link #fieldValue}).
-   */
-  private final boolean dictStr;
-
   private LarkyMultiDict(
       Object cls,
       String name,
       Store store,
       boolean caseInsensitive,
       boolean proxy,
-      @Nullable Object proxyCopyClass,
-      boolean dictStr) {
+      @Nullable Object proxyCopyClass) {
     super(proxy ? PROXY_CLASS : CLASS, cls, store.mutability);
     this.name = name;
     this.store = store;
     this.caseInsensitive = caseInsensitive;
     this.proxy = proxy;
     this.proxyCopyClass = proxyCopyClass;
-    this.dictStr = dictStr;
+  }
+
+  /** An empty multidict, for a subclass's factory to fill with {@link #extend}. */
+  LarkyMultiDict(Object cls, String name, boolean caseInsensitive, StarlarkThread thread) {
+    this(cls, name, new Store(thread), caseInsensitive, false, null);
   }
 
   /**
@@ -201,13 +197,12 @@ public final class LarkyMultiDict extends LarkyNativeObject
       Object cls,
       String name,
       boolean caseInsensitive,
-      boolean dictStr,
       Tuple args,
       Dict<String, Object> kwargs,
       StarlarkThread thread)
       throws EvalException, InterruptedException {
     LarkyMultiDict md =
-        new LarkyMultiDict(cls, name, new Store(thread), caseInsensitive, false, null, dictStr);
+        new LarkyMultiDict(cls, name, new Store(thread), caseInsensitive, false, null);
     md.extend(args, kwargs, name, false, thread);
     return md;
   }
@@ -220,7 +215,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
       throw Starlark.errorf(
           "TypeError: %s requires a multidict, not %s", name, StarlarkUtil.richType(arg));
     }
-    return new LarkyMultiDict(cls, name, md.store, caseInsensitive, true, copyClass, false);
+    return new LarkyMultiDict(cls, name, md.store, caseInsensitive, true, copyClass);
   }
 
   @Override
@@ -268,7 +263,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
     return cls.build();
   }
 
-  private boolean overridden(String name) {
+  final boolean overridden(String name) {
     return state(name) != null;
   }
 
@@ -284,7 +279,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
     if (overridden(PyProtocols.__GETITEM__)) {
       return LarkyCollection.super.getIndex(thread, semantics, key);
     }
-    return dictStr ? fieldValue(thread, key, null) : getone(thread, key, null);
+    return valueOf(thread, key, null);
   }
 
   @Override
@@ -360,16 +355,14 @@ public final class LarkyMultiDict extends LarkyNativeObject
     printer.append(reprString(semantics));
   }
 
-  @Override
-  public void str(Printer printer, StarlarkSemantics semantics) {
-    if (overridden(PyProtocols.__STR__) || !dictStr) {
-      LarkyCollection.super.str(printer, semantics);
-      return;
-    }
+  /**
+   * Gives {@code visitor} each line, in order, as {@code self.items()} returns them: through an
+   * items attribute set on the instance if there is one. Charges one step per line.
+   */
+  final void forEachLine(BiConsumer<Object, Object> visitor) {
     StarlarkThread thread = CurrentEvaluation.currentOrNull();
     Iterable<?> lines = store.entries;
     if (overridden("items")) {
-      // as the Starlark __str__ did, from self.items(), which an override replaces
       try {
         lines = Starlark.toIterable(itemsAttr(CurrentEvaluation.requireThread()));
       } catch (EvalException | InterruptedException e) {
@@ -377,24 +370,14 @@ public final class LarkyMultiDict extends LarkyNativeObject
       }
     }
     charge(thread, store.entries.size());
-    printer.append("{");
-    String separator = "";
     for (Object line : lines) {
-      Object key;
-      Object value;
       if (line instanceof Entry e) {
-        key = e.key();
-        value = e.value();
+        visitor.accept(e.key(), e.value());
       } else {
         Sequence<?> pair = (Sequence<?>) line;
-        key = pair.get(0);
-        value = pair.get(1);
+        visitor.accept(pair.get(0), pair.get(1));
       }
-      printer.append(separator).append("\"").append(Starlark.str(key, semantics)).append("\": ")
-          .append(Starlark.repr(value, semantics));
-      separator = ", ";
     }
-    printer.append("}");
   }
 
   @Override
@@ -453,11 +436,11 @@ public final class LarkyMultiDict extends LarkyNativeObject
       case GET -> {
         Object[] a = Args.bind(fn, args, kwargs, 1, "key", "default");
         Object dflt = a[1] == null ? Starlark.NONE : a[1];
-        return dictStr ? fieldValue(thread, a[0], dflt) : getone(thread, a[0], dflt);
+        return valueOf(thread, a[0], dflt);
       }
       case GETITEM -> {
         Object key = Args.bind(fn, args, kwargs, 1, "key")[0];
-        return dictStr ? fieldValue(thread, key, null) : getone(thread, key, null);
+        return valueOf(thread, key, null);
       }
       case ITER -> {
         Args.bind(fn, args, kwargs, 0);
@@ -545,7 +528,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
       }
       case POP -> {
         Object[] a = Args.bind(fn, args, kwargs, 1, "key", "default");
-        return dictStr ? popField(thread, a[0], a[1]) : popone(thread, a[0], a[1]);
+        return popValue(thread, a[0], a[1]);
       }
       case POPALL -> {
         Object[] a = Args.bind(fn, args, kwargs, 1, "key", "default");
@@ -659,14 +642,20 @@ public final class LarkyMultiDict extends LarkyNativeObject
   }
 
   /**
-   * For HTTP headers, a name's value: its field value, as HTTP combines several lines of one name
-   * (RFC 9110, section 5.3), and as the dict that headers were before held it: one line's value as
-   * it is, or every line's value, in order, joined with ",". So {@code h[k]}, {@code get}, {@code
-   * setdefault} and {@code pop} read every line of a name, as {@code h[k] = v} replaces every line of it; {@code getone},
-   * {@code getall} and the views still see the lines.
+   * A name's value, as {@code h[k]}, {@code get} and {@code __getitem__} read it: its first value,
+   * as {@code getone}. {@link LarkyHttpMultiDict} reads its field value instead.
    */
-  private Object fieldValue(StarlarkThread thread, Object key, @Nullable Object dflt)
-      throws EvalException {
+  Object valueOf(StarlarkThread thread, Object key, @Nullable Object dflt) throws EvalException {
+    return getone(thread, key, dflt);
+  }
+
+  /** {@code pop}: removes a name's first value and returns it, as {@code popone}. */
+  Object popValue(StarlarkThread thread, Object key, @Nullable Object dflt) throws EvalException {
+    return popone(thread, key, dflt);
+  }
+
+  /** Every value of a name, in order; empty if it has none. Charges one step per line. */
+  final List<Object> valuesOf(StarlarkThread thread, Object key) throws EvalException {
     Object identity = identityUnchecked(thread, key);
     charge(thread, store.entries.size());
     List<Object> values = new ArrayList<>(1);
@@ -675,61 +664,17 @@ public final class LarkyMultiDict extends LarkyNativeObject
         values.add(e.value());
       }
     }
-    if (values.isEmpty()) {
-      if (dflt != null) {
-        return dflt;
-      }
-      throw keyNotFound(thread, key);
-    }
-    return joined(values);
+    return values;
   }
 
-  /** One value as it is; several as their text joined with ",", as repeated header lines combine. */
-  private Object joined(List<Object> values) {
-    if (values.size() == 1) {
-      return values.get(0);
-    }
-    StringBuilder text = new StringBuilder();
-    for (Object value : values) {
-      if (!text.isEmpty()) {
-        text.append(',');
-      }
-      text.append(value instanceof String s ? s : Starlark.str(value, store.semantics));
-    }
-    return text.toString();
+  /** The semantics of the evaluation that created the multidict, for work outside an evaluation. */
+  final StarlarkSemantics semantics() {
+    return store.semantics;
   }
 
-  /** For HTTP headers, {@code pop}: removes every line of a name and returns its field value. */
-  private Object popField(StarlarkThread thread, Object key, @Nullable Object dflt)
-      throws EvalException {
-    Object value = fieldValue(thread, key, MISSING);
-    if (value == MISSING) {
-      if (dflt != null) {
-        return dflt;
-      }
-      throw keyError(thread, key);
-    }
-    popall(thread, key, null);
-    return value;
-  }
-
-  /**
-   * json.dumps of HTTP headers: an object of each name, spelled as its first line spells it, to its
-   * field value, as the dict that headers were before encoded. Any other multidict is not JSON
-   * serializable, as before.
-   */
-  @Override
-  public Object objectForEncoding(StarlarkSemantics semantics) {
-    if (!dictStr) {
-      return this;
-    }
-    // one step per line, as for every operation that visits the lines
+  /** Charges the current evaluation, if any, one step per line. */
+  final void chargeLines() {
     charge(CurrentEvaluation.currentOrNull(), store.entries.size());
-    Map<Object, Object> fields = new LinkedHashMap<>();
-    for (Map.Entry<Object, Collection<Object>> e : asMap().entrySet()) {
-      fields.put(e.getKey(), joined(new ArrayList<>(e.getValue())));
-    }
-    return Dict.immutableCopyOf(fields);
   }
 
   private Object getone(StarlarkThread thread, Object key, @Nullable Object dflt)
@@ -747,12 +692,12 @@ public final class LarkyMultiDict extends LarkyNativeObject
     throw keyNotFound(thread, key);
   }
 
-  private EvalException keyNotFound(StarlarkThread thread, Object key) throws EvalException {
+  final EvalException keyNotFound(StarlarkThread thread, Object key) throws EvalException {
     return Starlark.errorf(
         "KeyError: %s", StarlarkStrings.percent(thread, "Key not found: %r", key));
   }
 
-  private EvalException keyError(StarlarkThread thread, Object key) throws EvalException {
+  final EvalException keyError(StarlarkThread thread, Object key) throws EvalException {
     return Starlark.errorf("%s", StarlarkStrings.percent(thread, "KeyError: %s", key));
   }
 
@@ -893,7 +838,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
     return len;
   }
 
-  private void add(StarlarkThread thread, Object key, Object value)
+  final void add(StarlarkThread thread, Object key, Object value)
       throws EvalException, InterruptedException {
     Object identity = identity(thread, key);
     Object k = checkKey(thread, key);
@@ -906,7 +851,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
    * extend() and update() (and the constructor, as extend under the type's name): at most one
    * positional argument (a multidict, a mapping or an iterable of pairs) plus keyword arguments.
    */
-  private void extend(
+  final void extend(
       Tuple args, Dict<String, Object> kwargs, String name, boolean update, StarlarkThread thread)
       throws EvalException, InterruptedException {
     if (args.size() > 1) {
@@ -1071,17 +1016,9 @@ public final class LarkyMultiDict extends LarkyNativeObject
     store.version++;
   }
 
-  private Object setdefault(StarlarkThread thread, Object key, Object dflt)
+  /** {@code setdefault}: a present name's first value, else adds {@code dflt} and returns it. */
+  Object setdefault(StarlarkThread thread, Object key, Object dflt)
       throws EvalException, InterruptedException {
-    if (dictStr) {
-      // HTTP headers: a present name's field value, as get() reads it
-      Object value = fieldValue(thread, key, MISSING);
-      if (value != MISSING) {
-        return value;
-      }
-      add(thread, key, dflt);
-      return dflt;
-    }
     Object identity = identity(thread, key);
     charge(thread, store.entries.size());
     for (Entry e : store.entries) {
@@ -1112,7 +1049,7 @@ public final class LarkyMultiDict extends LarkyNativeObject
     throw keyError(thread, key);
   }
 
-  private Object popall(StarlarkThread thread, Object key, @Nullable Object dflt)
+  final Object popall(StarlarkThread thread, Object key, @Nullable Object dflt)
       throws EvalException {
     Object identity = identityUnchecked(thread, key);
     ArrayList<Entry> entries = store.entries;
