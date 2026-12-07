@@ -3,6 +3,7 @@ package com.verygood.security.larky.objects.descriptor;
 import com.google.common.collect.ImmutableCollection;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import java.util.Objects;
 
 import com.verygood.security.larky.objects.LarkyBindable;
 import com.verygood.security.larky.objects.LarkyPyObject;
@@ -120,7 +121,7 @@ public abstract class LarkyDescriptor extends LarkyPyObject implements LarkyBind
     return this == obj
         || (obj instanceof LarkyDescriptor other
             && this.getClass() == other.getClass()
-            && this.fget.equals(other.fget));
+            && Objects.equals(this.fget, other.fget));
   }
 
   @Override
