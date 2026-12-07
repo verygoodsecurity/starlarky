@@ -139,6 +139,34 @@ def _test_hash_runs_once_per_hash():
     asserts.assert_that(n[0]).is_equal_to(3)
 
 
+def _test_empty_containers_hash_as_python_does():
+    # CPython hashes a key looked up in an empty dict or set, but not one popped from an empty dict.
+    calls = []
+
+    def h(self):
+        calls.append(self.name)
+        return hash(self.name)
+
+    H = _cls("H", __eq__=_eq_name, __hash__=h)
+    d = {}
+    d.get(H("a"))
+    _ = H("b") in d
+    _ = H("c") in set()
+    d.pop(H("d"), None)
+    e = {H("x"): 1}
+    e.pop(H("x"))
+    e.get(H("e"))
+    s = set()
+    s.discard(H("f"))
+    asserts.assert_fails(lambda: {}[H("g")], ".*not found in dictionary")
+    asserts.assert_that(calls).is_equal_to(["a", "b", "c", "x", "x", "e", "f", "g"])
+
+    U = _cls("U", __eq__=_eq_name)
+    asserts.assert_fails(lambda: {}[U("u")], ".*unhashable type")
+    F = _cls("F", __hash__=_divide_by_zero)
+    asserts.assert_fails(lambda: {}.get(F("k")), ".*integer division by zero")
+
+
 def _divide_by_zero(self):
     return 1 // 0
 
@@ -174,6 +202,7 @@ def _testsuite():
     _suite.addTest(unittest.FunctionTestCase(_test_bound_methods))
     _suite.addTest(unittest.FunctionTestCase(_test_hash_builtin))
     _suite.addTest(unittest.FunctionTestCase(_test_hash_runs_once_per_hash))
+    _suite.addTest(unittest.FunctionTestCase(_test_empty_containers_hash_as_python_does))
     _suite.addTest(unittest.FunctionTestCase(_test_failing_hash_is_a_starlark_error))
     _suite.addTest(unittest.FunctionTestCase(_test_list_ordering_compares_the_first_unequal_elements))
     return _suite
