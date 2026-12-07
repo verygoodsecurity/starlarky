@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.4.1](https://github.com/verygoodsecurity/starlarky/compare/v1.4.0...v1.4.1) (2026-12-07)
+
+
+### Bug Fixes
+
+* HTTP headers read a name as its field value; json.dumps encodes headers ([#920](https://github.com/verygoodsecurity/starlarky/issues/920)) ([f34c726](https://github.com/verygoodsecurity/starlarky/commit/f34c72604453affb5ee49803b5a8d5247bc4c324))
+
 ## [1.4.0](https://github.com/verygoodsecurity/starlarky/compare/v1.3.1...v1.4.0) (2026-12-02)
 
 
