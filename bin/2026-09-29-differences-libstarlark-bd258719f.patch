@@ -14,6 +14,20 @@ index bba694c4..fc28260b 100644
  public final class CpuProfilerNativeSupportImpl implements CpuProfilerNativeSupport {
  
    static {
+diff --git b/libstarlark/src/main/java/net/starlark/java/eval/Dict.java a/libstarlark/src/main/java/net/starlark/java/eval/Dict.java
+index 4ce35f47..aaf8a983 100644
+--- b/libstarlark/src/main/java/net/starlark/java/eval/Dict.java
++++ a/libstarlark/src/main/java/net/starlark/java/eval/Dict.java
+@@ -216,7 +216,8 @@ public abstract sealed class Dict<K, V>
+     // if key is unhashable, instead of returning defaultValue.
+     // I think this is a bug: the correct behavior is simply 'return defaultValue'.
+     // See https://github.com/bazelbuild/starlark/issues/65.
+-    containsKey(thread.getSemantics(), key);
++    // VGS: check hashability without a second lookup, so a key's __hash__ runs once, as in Python.
++    Starlark.checkHashable(key);
+ 
+     return defaultValue;
+   }
 diff --git b/libstarlark/src/main/java/net/starlark/java/eval/Eval.java a/libstarlark/src/main/java/net/starlark/java/eval/Eval.java
 index bf7eeac3..f7d089e6 100644
 --- b/libstarlark/src/main/java/net/starlark/java/eval/Eval.java

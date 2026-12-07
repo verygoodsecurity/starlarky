@@ -105,6 +105,51 @@ def _test_hash_builtin():
     asserts.assert_fails(lambda: hash({}), ".*unhashable type: 'dict'")
 
 
+def _test_hash_runs_once_per_hash():
+    # Each dict, set and hash() operation calls __hash__ once; the calls are CPython 3's, in order.
+    calls = []
+
+    def h(self):
+        calls.append(self.name)
+        return hash(self.name)
+
+    H = _cls("H", __eq__=_eq_name, __hash__=h)
+    a, b = H("a"), H("b")
+    d = {a: 1}
+    d[b] = 2
+    d.get(H("c"))
+    _ = a in d
+    _ = d[a]
+    _ = hash(a)
+    _ = set([a, b])
+    d.pop(H("c"), None)
+    d.setdefault(a, 0)
+    _ = (a, 1) in {(b, 1): 0}
+    asserts.assert_that(calls).is_equal_to(["a", "b", "c", "a", "a", "a", "a", "b", "c", "a", "b", "a"])
+
+    n = [0]
+
+    def struct_hash():
+        n[0] += 1
+        return 7
+
+    s = larky.struct(__hash__=struct_hash)
+    {s: 1}.get(s)
+    hash(s)
+    asserts.assert_that(n[0]).is_equal_to(3)
+
+
+def _divide_by_zero(self):
+    return 1 // 0
+
+
+def _test_failing_hash_is_a_starlark_error():
+    F = _cls("F", __hash__=_divide_by_zero)
+    asserts.assert_fails(lambda: {F("k"): 1}, ".*integer division by zero")
+    asserts.assert_fails(lambda: F("k") in set([1]), ".*integer division by zero")
+    asserts.assert_fails(lambda: hash(F("k")), ".*integer division by zero")
+
+
 def _lt_false(self, other):
     return False
 
@@ -128,6 +173,8 @@ def _testsuite():
     _suite.addTest(unittest.FunctionTestCase(_test_hash_must_return_an_int))
     _suite.addTest(unittest.FunctionTestCase(_test_bound_methods))
     _suite.addTest(unittest.FunctionTestCase(_test_hash_builtin))
+    _suite.addTest(unittest.FunctionTestCase(_test_hash_runs_once_per_hash))
+    _suite.addTest(unittest.FunctionTestCase(_test_failing_hash_is_a_starlark_error))
     _suite.addTest(unittest.FunctionTestCase(_test_list_ordering_compares_the_first_unequal_elements))
     return _suite
 

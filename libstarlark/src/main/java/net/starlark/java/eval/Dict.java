@@ -216,7 +216,8 @@ public abstract sealed class Dict<K, V>
     // if key is unhashable, instead of returning defaultValue.
     // I think this is a bug: the correct behavior is simply 'return defaultValue'.
     // See https://github.com/bazelbuild/starlark/issues/65.
-    containsKey(thread.getSemantics(), key);
+    // VGS: check hashability without a second lookup, so a key's __hash__ runs once, as in Python.
+    Starlark.checkHashable(key);
 
     return defaultValue;
   }

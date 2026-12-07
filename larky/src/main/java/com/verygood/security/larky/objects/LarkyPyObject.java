@@ -11,7 +11,6 @@ import java.util.Map;
 import com.verygood.security.larky.modules.types.LarkyCollection;
 import com.verygood.security.larky.modules.types.PyProtocols;
 import com.verygood.security.larky.modules.types.RichComparisons;
-import com.verygood.security.larky.modules.types.structs.StructBinOp;
 import com.verygood.security.larky.objects.type.LarkyType;
 import com.verygood.security.larky.parser.StarlarkUtil;
 
@@ -29,6 +28,8 @@ import net.starlark.java.eval.Tuple;
 import net.starlark.java.eval.StarlarkCallable;
 import net.starlark.java.eval.StarlarkSemantics;
 import net.starlark.java.syntax.TokenKind;
+
+import lombok.SneakyThrows;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -209,29 +210,26 @@ public class LarkyPyObject implements
    */
   @Override
   public void checkHashable() throws EvalException {
-    Object method = hashMethod();
-    if (method == Starlark.NONE) {
+    if (hashMethod() == Starlark.NONE) {
       throw Starlark.errorf("unhashable type: '%s'", typeName());
     }
-    if (method != null) {
-      // Report a failing or ill-typed __hash__ here, as an EvalException, rather than from
-      // hashCode(), which the dict calls next and which can only throw unchecked exceptions.
-      callHash(method, CurrentEvaluation.requireThread());
-    }
+    // No __hash__ call here: hashCode() makes the one call Python makes, and its EvalException
+    // reaches the dict or set operation unchanged.
   }
 
+  /**
+   * By the type's {@code __hash__}, called once per hash as in Python. A failing or ill-typed
+   * {@code __hash__} throws its EvalException through the Java map to the Starlark operation that
+   * hashed this object (every dict, set and {@code hash()} operation declares it).
+   */
   @Override
+  @SneakyThrows(EvalException.class)
   public final int hashCode() {
     Object method = hashMethod();
     if (method == null || method == Starlark.NONE) {
       return hashByDefault();
     }
-    StarlarkThread thread = CurrentEvaluation.requireThread();
-    try {
-      return callHash(method, thread);
-    } catch (EvalException e) {
-      throw StructBinOp.uncheckedEvalError(e, thread);
-    }
+    return callHash(method, CurrentEvaluation.requireThread());
   }
 
   /** The hash when the type has no {@code __hash__}, consistent with {@link #equalsByDefault}. */
