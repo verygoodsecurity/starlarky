@@ -85,7 +85,9 @@ public class LarkyMethod extends LarkyFunction {
   /** As CPython's {@code method_richcompare}: the same function, bound to the same object. */
   @Override
   public boolean equalsByDefault(Object obj) {
-    return super.equalsByDefault(obj) && ((LarkyMethod) obj).im_self == this.im_self;
+    return obj instanceof LarkyMethod other
+        && super.equalsByDefault(obj)
+        && other.im_self == this.im_self;
   }
 
   @Override
