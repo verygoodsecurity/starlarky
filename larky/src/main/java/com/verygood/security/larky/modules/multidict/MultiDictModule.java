@@ -25,7 +25,7 @@ import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.StarlarkValue;
 import net.starlark.java.eval.Tuple;
 
-/** The native side of {@code @vendor//multidict}, which is its only intended user. */
+/** The native side of {@code @vendor//multidict} and of {@code @vgs//http/headers}, its only intended users. */
 @StarlarkBuiltin(name = "jmultidict", documented = false)
 public final class MultiDictModule implements StarlarkValue {
 
@@ -42,8 +42,6 @@ public final class MultiDictModule implements StarlarkValue {
         @Param(name = "case_insensitive"),
         @Param(name = "args"),
         @Param(name = "kwargs"),
-        // str() lists the lines as {"key": repr(value), ...} (VGSCIMultiDict)
-        @Param(name = "dict_str", named = true, defaultValue = "False"),
       },
       useStarlarkThread = true)
   public LarkyMultiDict newMultiDict(
@@ -52,12 +50,29 @@ public final class MultiDictModule implements StarlarkValue {
       Boolean caseInsensitive,
       Tuple args,
       Dict<?, ?> kwargs,
-      Boolean dictStr,
       StarlarkThread thread)
       throws EvalException, InterruptedException {
     return LarkyMultiDict.create(
-        cls, name, caseInsensitive, dictStr, args,
+        cls, name, caseInsensitive, args,
         Dict.cast(kwargs, String.class, Object.class, "kwargs"), thread);
+  }
+
+  /** HTTP headers ({@code @vgs//http/headers}): see {@link LarkyHttpMultiDict}. */
+  @StarlarkMethod(
+      name = "new_http_headers",
+      documented = false,
+      parameters = {
+        @Param(name = "cls"),
+        @Param(name = "name"),
+        @Param(name = "args"),
+        @Param(name = "kwargs"),
+      },
+      useStarlarkThread = true)
+  public LarkyMultiDict newHttpHeaders(
+      Object cls, String name, Tuple args, Dict<?, ?> kwargs, StarlarkThread thread)
+      throws EvalException, InterruptedException {
+    return LarkyHttpMultiDict.create(
+        cls, name, args, Dict.cast(kwargs, String.class, Object.class, "kwargs"), thread);
   }
 
   @StarlarkMethod(
