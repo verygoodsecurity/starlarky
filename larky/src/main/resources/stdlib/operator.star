@@ -13,7 +13,6 @@ variants without leading and trailing '__' are also provided for convenience.
 This is a pure Python implementation of the module.
 Taken from: https://github.com/python/cpython/blob/main/Lib/operator.py
 """
-load("@stdlib//_rich_compare", _create_rich_comparison="create_rich_comparison", _rich_eq="eq")
 load("@stdlib//larky", larky="larky")
 load("@stdlib//types", types="types")
 load("@stdlib//builtins", builtins="builtins")
@@ -24,33 +23,30 @@ _pow = builtins.pow
 
 
 # Comparison Operations *******************************************************#
-def _rich_comparison_unsupported(operator, lhs, rhs):
-    # type: (str, Any, Any) -> None
-    """Raise TypeError when a rich comparison has no fallback logic."""
-    fail("TypeError: unsupported operand type(s) for {}: {} and {}".format(
-        repr(operator),
-        repr(type(lhs)),
-        repr(type(rhs))))
 
+def lt(lhs, rhs):
+    "Same as lhs < rhs."
+    return lhs < rhs
 
-__gt__ = _create_rich_comparison(">",
-                                 "__gt__", "__lt__", lambda __, a, b: a > b)
-__lt__ = _create_rich_comparison("<",
-                                 "__lt__", "__gt__", lambda __, a, b: a < b)
-__ge__ = _create_rich_comparison(">=",
-                                 "__ge__", "__le__", lambda _, a, b: a >= b)
-__le__ = _create_rich_comparison("<=",
-                                 "__le__", "__ge__", lambda _, a, b: a <= b)
-__eq__ = _rich_eq
-__ne__ = _create_rich_comparison("!=",
-                                 "__ne__", "__ne__", lambda _, a, b: a != b)
+def le(lhs, rhs):
+    "Same as lhs <= rhs."
+    return lhs <= rhs
 
-gt = __gt__
-lt = __lt__
-ge = __ge__
-le = __le__
-eq = __eq__
-ne = __ne__
+def eq(lhs, rhs):
+    "Same as lhs == rhs."
+    return lhs == rhs
+
+def ne(lhs, rhs):
+    "Same as lhs != rhs."
+    return lhs != rhs
+
+def ge(lhs, rhs):
+    "Same as lhs >= rhs."
+    return lhs >= rhs
+
+def gt(lhs, rhs):
+    "Same as lhs > rhs."
+    return lhs > rhs
 
 
 # Logical Operations **********************************************************#
