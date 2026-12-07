@@ -110,6 +110,11 @@ public final class LarkyGlobals {
     return Sentinel.getInstance();
   }
 
+  /** Whether {@code value} is {@code larky.SENTINEL}, which Larky's stdlib also names {@code NotImplemented}. */
+  public static boolean isSentinel(Object value) {
+    return value == Sentinel.getInstance();
+  }
+
 
     @StarlarkMethod(
         name="_Counter",

@@ -3,6 +3,7 @@ package com.verygood.security.larky.objects.descriptor;
 import com.google.common.collect.ImmutableCollection;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import java.util.Objects;
 
 import com.verygood.security.larky.objects.LarkyBindable;
 import com.verygood.security.larky.objects.LarkyPyObject;
@@ -111,25 +112,16 @@ public abstract class LarkyDescriptor extends LarkyPyObject implements LarkyBind
   }
 
   /**
-   * Compare with <a href="https://github.com/python/cpython/blob/3.10/Objects/classobject.c#L245-L272">classobject.c#method_richcompare</a>
-   * @param obj
-   * @return equal
+   * Equality when no {@code __eq__} decides, as in CPython's <a
+   * href="https://github.com/python/cpython/blob/3.10/Objects/classobject.c#L245-L272">method_richcompare</a>:
+   * descriptors of the same kind over the same function are equal.
    */
   @Override
-  public boolean equals(Object obj) {
-    if (!(obj instanceof LarkyDescriptor)) {
-      return false;
-    }
-
-    if (this == obj) {
-      return true;
-    }
-
-    if (this.getClass() == obj.getClass() && this.fget.equals(((LarkyDescriptor) obj).fget)) {
-      return true;
-    }
-
-    return super.equals(obj);
+  public boolean equalsByDefault(Object obj) {
+    return this == obj
+        || (obj instanceof LarkyDescriptor other
+            && this.getClass() == other.getClass()
+            && Objects.equals(this.fget, other.fget));
   }
 
   @Override

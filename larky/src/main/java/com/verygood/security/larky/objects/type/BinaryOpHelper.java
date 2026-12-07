@@ -66,55 +66,6 @@ public class BinaryOpHelper {
     return false;
   }
 
-  public static boolean richComparison(
-    LarkyObject lhs,
-    Object rhs,
-    String operator,
-    String reflection,
-    StarlarkThread thread
-  ) throws EvalException {
-
-    final StarlarkCallable lhs_method = (StarlarkCallable) lhs.getField(operator);
-    final StarlarkCallable rhs_method = (rhs instanceof LarkyObject)
-                                          ? (StarlarkCallable) ((LarkyObject) rhs).getField(reflection)
-                                          : null;
-    //    call_lhs = lhs, lhs_method, rhs
-    //    call_rhs = rhs, rhs_method, lhs
-    if (StarlarkUtil.richType(rhs).equals(StarlarkUtil.richType(lhs))) {
-      //  calls = call_rhs, call_lhs
-      //  calls = (rhs, rhs_method, lhs), (lhs, lhs_method, rhs)
-      if (rhs_method != null) {
-        // if meth == larky.SENTINEL:
-        //    continue
-        // value = meth(second_obj)
-        final Object res = ((LarkyObject) rhs).invoke(thread, rhs_method, Tuple.of(lhs), Dict.empty());
-        return Starlark.truth(res);
-      } else if (lhs_method != null) {
-        final Object res = lhs.invoke(thread, lhs_method, Tuple.of(rhs), Dict.empty());
-        return Starlark.truth(res);
-      }
-    } else {
-      //  calls = call_lhs, call_rhs
-      //  calls = (lhs, lhs_method, rhs), (rhs, rhs_method, lhs)
-      if (lhs_method != null) {
-        final Object res = lhs.invoke(thread, lhs_method, Tuple.of(rhs), Dict.empty());
-        return Starlark.truth(res);
-      } else if (rhs_method != null) {
-        // if meth == larky.SENTINEL:
-        //    continue
-        // value = meth(second_obj)
-        final Object res = ((LarkyObject) rhs).invoke(thread, rhs_method, Tuple.of(lhs), Dict.empty());
-        return Starlark.truth(res);
-      }
-    }
-    throw Starlark.errorf(
-      "TypeError: unsupported operand type(s) for %s: %s and %s",
-      operator,
-      StarlarkUtil.richType(lhs),
-      StarlarkUtil.richType(rhs)
-    );
-  }
-
   public static Object inplaceBinaryOperation(
     LarkyObject lhs,
     Object rhs,
@@ -190,14 +141,6 @@ public class BinaryOpHelper {
   @Nullable
   public static Object operatorDispatch(LarkyObject lhs, TokenKind op, Object rhs, boolean thisLeft, StarlarkThread thread) throws EvalException {
     switch (op) {
-      case GREATER:
-        return richComparison(lhs, rhs, PyProtocols.__GT__, PyProtocols.__LT__, thread);
-      case LESS:
-        return richComparison(lhs, rhs, PyProtocols.__LT__, PyProtocols.__GT__, thread);
-      case GREATER_EQUALS:
-        return richComparison(lhs, rhs, PyProtocols.__GE__, PyProtocols.__LE__, thread);
-      case LESS_EQUALS:
-        return richComparison(lhs, rhs, PyProtocols.__LE__, PyProtocols.__GE__, thread);
       case PLUS:
         return binaryOperation(lhs, rhs, PyProtocols.__ADD__, PyProtocols.__RADD__, PLUS.name(), thread);
       case PLUS_EQUALS:
@@ -250,9 +193,8 @@ public class BinaryOpHelper {
         }
         // *not in* case will be handled by EvalUtils
         // fallthrough
-      case EQUALS_EQUALS:
-        /* this is handled by {@link EvalUtils#binaryOp} in libstarlark */
       default:
+        // comparisons are handled by RichComparison in libstarlark
         // unsupported binary operation!
         return null;
     }

@@ -100,7 +100,7 @@ index bf7eeac3..f7d089e6 100644
        throws EvalException, InterruptedException {
      Object x = eval(fr, slice.getObject());
 diff --git b/libstarlark/src/main/java/net/starlark/java/eval/EvalUtils.java a/libstarlark/src/main/java/net/starlark/java/eval/EvalUtils.java
-index 1655e0a9..cff0cc34 100644
+index 1655e0a9..8fc46f49 100644
 --- b/libstarlark/src/main/java/net/starlark/java/eval/EvalUtils.java
 +++ a/libstarlark/src/main/java/net/starlark/java/eval/EvalUtils.java
 @@ -13,6 +13,7 @@
@@ -111,7 +111,17 @@ index 1655e0a9..cff0cc34 100644
  import java.util.IllegalFormatException;
  import java.util.LinkedHashMap;
  import java.util.Map;
-@@ -209,6 +210,7 @@ final class EvalUtils {
+@@ -60,6 +61,9 @@ final class EvalUtils {
+       throws EvalException {
+     StarlarkSemantics semantics = starlarkThread.getSemantics();
+     Mutability mu = starlarkThread.mutability();
++    if (RichComparison.handles(op, x, y)) {
++      return RichComparison.compare(starlarkThread, op, x, y); // VGS: __eq__, __lt__, ...
++    }
+     switch (op) {
+       case PLUS:
+         if (x instanceof StarlarkInt) {
+@@ -209,6 +213,7 @@ final class EvalUtils {
          if (x instanceof StarlarkInt xi) {
            if (y instanceof StarlarkInt) {
              // int * int
@@ -119,7 +129,7 @@ index 1655e0a9..cff0cc34 100644
              return StarlarkInt.multiply(xi, (StarlarkInt) y);
            } else if (y instanceof String) {
              // int * string
-@@ -317,6 +319,9 @@ final class EvalUtils {
+@@ -317,6 +322,9 @@ final class EvalUtils {
  
          } else if (x instanceof String xs) {
            // string % any
@@ -129,7 +139,7 @@ index 1655e0a9..cff0cc34 100644
            try {
              if (y instanceof Tuple) {
                return Starlark.formatWithList(semantics, xs, (Tuple) y);
-@@ -382,24 +387,28 @@ final class EvalUtils {
+@@ -382,24 +390,28 @@ final class EvalUtils {
          throw new AssertionError("not a binary operator: " + op);
      }
  
@@ -169,7 +179,7 @@ index 1655e0a9..cff0cc34 100644
    // Defines the behavior of the language's ordered comparison operators (< <= => >).
    private static int compare(Object x, Object y) throws EvalException {
      try {
-@@ -417,7 +426,10 @@ final class EvalUtils {
+@@ -417,7 +429,10 @@ final class EvalUtils {
        // Would exceed max length of a java String.
        throw Starlark.errorf("excessive repeat (%d * %d characters)", s.length(), n);
      } else {
@@ -181,7 +191,7 @@ index 1655e0a9..cff0cc34 100644
      }
    }
  
-@@ -489,7 +501,7 @@ final class EvalUtils {
+@@ -489,7 +504,7 @@ final class EvalUtils {
     *
     * @throws EvalException if the object is not a list or dict.
     */
@@ -190,7 +200,7 @@ index 1655e0a9..cff0cc34 100644
      if (object instanceof Dict) {
        @SuppressWarnings("unchecked")
        Dict<Object, Object> dict = (Dict<Object, Object>) object;
-@@ -502,16 +514,24 @@ final class EvalUtils {
+@@ -502,16 +517,24 @@ final class EvalUtils {
        index = EvalUtils.getSequenceIndex(index, list.size());
        list.setElementAt(index, value);
  
