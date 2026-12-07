@@ -9,7 +9,9 @@ import com.google.common.collect.Maps;
 import java.util.Map;
 
 import com.verygood.security.larky.modules.types.LarkyCollection;
+import com.verygood.security.larky.modules.types.PyProtocols;
 import com.verygood.security.larky.modules.types.RichComparisons;
+import com.verygood.security.larky.modules.types.structs.StructBinOp;
 import com.verygood.security.larky.objects.type.LarkyType;
 import com.verygood.security.larky.parser.StarlarkUtil;
 
@@ -200,9 +202,64 @@ public class LarkyPyObject implements
         && typeClass().isSubtypeOf(o.typeClass());
   }
 
+  /**
+   * Hashable as in Python, mutable or not: by the type's {@code __hash__}; by {@link #hashByDefault}
+   * when no class in its MRO defines {@code __hash__} or {@code __eq__}; not at all when {@code
+   * __hash__} is None, set so or because a class defines {@code __eq__} without {@code __hash__}.
+   */
   @Override
-  public int hashCode() {
-    return super.hashCode();
+  public void checkHashable() throws EvalException {
+    Object method = hashMethod();
+    if (method == Starlark.NONE) {
+      throw Starlark.errorf("unhashable type: '%s'", typeName());
+    }
+    if (method != null) {
+      // Report a failing or ill-typed __hash__ here, as an EvalException, rather than from
+      // hashCode(), which the dict calls next and which can only throw unchecked exceptions.
+      callHash(method, CurrentEvaluation.requireThread());
+    }
+  }
+
+  @Override
+  public final int hashCode() {
+    Object method = hashMethod();
+    if (method == null || method == Starlark.NONE) {
+      return hashByDefault();
+    }
+    StarlarkThread thread = CurrentEvaluation.requireThread();
+    try {
+      return callHash(method, thread);
+    } catch (EvalException e) {
+      throw StructBinOp.uncheckedEvalError(e, thread);
+    }
+  }
+
+  /** The hash when the type has no {@code __hash__}, consistent with {@link #equalsByDefault}. */
+  protected int hashByDefault() {
+    return System.identityHashCode(this);
+  }
+
+  /**
+   * The {@code __hash__} found along the MRO, as Python sets it: a class that defines {@code __eq__}
+   * but not {@code __hash__} has {@code __hash__ = None}. Null when no class defines either.
+   */
+  @Nullable
+  private Object hashMethod() {
+    for (Object base : typeClass().getMRO()) {
+      Map<String, Object> dict = ((PyObject) base).getInternalDictUnsafe();
+      Object method = dict.get(PyProtocols.__HASH__);
+      if (method != null) {
+        return method;
+      }
+      if (dict.containsKey(PyProtocols.__EQ__)) {
+        return Starlark.NONE;
+      }
+    }
+    return null;
+  }
+
+  private int callHash(Object method, StarlarkThread thread) throws EvalException {
+    return RichComparisons.hashOf(invoke(thread, method, Tuple.of(this), Dict.empty()));
   }
 
   @Override

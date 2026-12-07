@@ -299,14 +299,8 @@ public class SimpleStruct
   }
 
   private int callDunderHash() throws EvalException {
-    Object res = invoke(CurrentEvaluation.requireThread(), fields.get(PyProtocols.__HASH__), Tuple.empty(), Dict.empty());
-    if (res instanceof StarlarkInt) {
-      return res.hashCode();
-    } else if (res instanceof Boolean) {
-      // bool is an int in Python: hash(True) == hash(1)
-      return StarlarkInt.of((Boolean) res ? 1 : 0).hashCode();
-    }
-    throw Starlark.errorf("TypeError: __hash__ method should return an integer");
+    return RichComparisons.hashOf(
+        invoke(CurrentEvaluation.requireThread(), fields.get(PyProtocols.__HASH__), Tuple.empty(), Dict.empty()));
   }
 
   /**

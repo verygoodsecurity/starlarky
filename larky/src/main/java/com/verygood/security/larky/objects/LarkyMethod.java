@@ -82,6 +82,17 @@ public class LarkyMethod extends LarkyFunction {
     return Starlark.call(thread, this.fget, Tuple.concat(Tuple.of(this.im_self), args), kwargs);
   }
 
+  /** As CPython's {@code method_richcompare}: the same function, bound to the same object. */
+  @Override
+  public boolean equalsByDefault(Object obj) {
+    return super.equalsByDefault(obj) && ((LarkyMethod) obj).im_self == this.im_self;
+  }
+
+  @Override
+  protected int hashByDefault() {
+    return 31 * super.hashByDefault() + System.identityHashCode(this.im_self);
+  }
+
   @Override
   public Object __get__(Object obj, LarkyType type, @Nullable StarlarkThread thread) throws EvalException {
     if (obj == null) {

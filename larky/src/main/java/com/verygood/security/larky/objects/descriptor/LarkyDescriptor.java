@@ -3,6 +3,7 @@ package com.verygood.security.larky.objects.descriptor;
 import com.google.common.collect.ImmutableCollection;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
+import java.util.Objects;
 
 import com.verygood.security.larky.objects.LarkyBindable;
 import com.verygood.security.larky.objects.LarkyPyObject;
@@ -124,8 +125,8 @@ public abstract class LarkyDescriptor extends LarkyPyObject implements LarkyBind
   }
 
   @Override
-  public int hashCode() {
-    return super.hashCode();
+  protected int hashByDefault() {
+    return Objects.hash(getClass(), fget);
   }
 
   @Override

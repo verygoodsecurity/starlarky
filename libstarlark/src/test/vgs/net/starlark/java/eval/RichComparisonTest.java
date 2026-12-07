@@ -145,6 +145,20 @@ public final class RichComparisonTest {
   }
 
   @Test
+  public void sequencesCompareTheFirstUnequalElementsWithTheOperator() throws Exception {
+    Value a = value("a", ImmutableMap.of("__lt__", false, "__le__", true));
+    Value b = value("b", ImmutableMap.of());
+    assertThat(eval("[a] < [b]", a, b)).isEqualTo(false); // neither is less: not an error
+    assertThat(eval("(a,) <= (b,)", a, b)).isEqualTo(true);
+    assertThat(eval("[a] < [a, b]", a, b)).isEqualTo(true); // equal prefix: by length
+    assertThat(calls).containsExactly("a.__lt__", "a.__le__").inOrder();
+    EvalException e = assertThrows(EvalException.class, () -> eval("[[a]] > [[b]]", a, b));
+    assertThat(e).hasMessageThat().isEqualTo("TypeError: '>' not supported between instances of 'a' and 'b'");
+    e = assertThrows(EvalException.class, () -> eval("[1] < ['s']", a, b));
+    assertThat(e).hasMessageThat().isEqualTo("unsupported comparison: int <=> string");
+  }
+
+  @Test
   public void equalityWithNoneRunsNoMethod() throws Exception {
     Value a = value("a", ImmutableMap.of("__eq__", true, "__ne__", true));
     assertThat(eval("a == b", a, Starlark.NONE)).isEqualTo(false);

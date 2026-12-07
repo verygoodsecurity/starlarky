@@ -428,6 +428,29 @@ index 96c45406..2a6a82d9 100644
      Object value;
      switch (scope) {
        case GLOBAL -> value = getGlobal(name);
+diff --git b/libstarlark/src/main/java/net/starlark/java/eval/Sequence.java a/libstarlark/src/main/java/net/starlark/java/eval/Sequence.java
+index 7031ef67..853056ab 100644
+--- b/libstarlark/src/main/java/net/starlark/java/eval/Sequence.java
++++ a/libstarlark/src/main/java/net/starlark/java/eval/Sequence.java
+@@ -75,16 +75,8 @@ public interface Sequence<E>
+         continue;
+       }
+ 
+-      // The ordered comparison of unequal elements should
+-      // always be nonzero unless compareTo is inconsistent.
+-      int cmp = Starlark.compareUnchecked(xelem, yelem);
+-      if (cmp == 0) {
+-        throw new IllegalStateException(
+-            String.format(
+-                "!(x.equals(y)) yet x.compareTo(y)==%d (x: %s, y: %s)",
+-                cmp, Starlark.type(xelem), Starlark.type(yelem)));
+-      }
+-      return cmp;
++      // VGS: zero for unequal elements is a Python sort tie (neither __lt__ holds), not an error.
++      return Starlark.compareUnchecked(xelem, yelem);
+     }
+     return Integer.compare(x.size(), y.size());
+   }
 diff --git b/libstarlark/src/main/java/net/starlark/java/eval/Starlark.java a/libstarlark/src/main/java/net/starlark/java/eval/Starlark.java
 index 361556d9..dfde8d86 100644
 --- b/libstarlark/src/main/java/net/starlark/java/eval/Starlark.java
