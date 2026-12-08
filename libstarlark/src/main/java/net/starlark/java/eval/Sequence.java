@@ -75,16 +75,8 @@ public interface Sequence<E>
         continue;
       }
 
-      // The ordered comparison of unequal elements should
-      // always be nonzero unless compareTo is inconsistent.
-      int cmp = Starlark.compareUnchecked(xelem, yelem);
-      if (cmp == 0) {
-        throw new IllegalStateException(
-            String.format(
-                "!(x.equals(y)) yet x.compareTo(y)==%d (x: %s, y: %s)",
-                cmp, Starlark.type(xelem), Starlark.type(yelem)));
-      }
-      return cmp;
+      // VGS: zero for unequal elements is a Python sort tie (neither __lt__ holds), not an error.
+      return Starlark.compareUnchecked(xelem, yelem);
     }
     return Integer.compare(x.size(), y.size());
   }

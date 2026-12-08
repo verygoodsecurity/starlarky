@@ -566,26 +566,20 @@ public final class PythonBuiltins {
   @StarlarkMethod(
     name = "hash",
     doc =
-      "Return a hash value for a string. This is computed deterministically using the same "
-        + "algorithm as Java's <code>String.hashCode()</code>, namely: "
+      "Return the hash value of a hashable value, as dict keys and set members use it. Strings "
+        + "hash deterministically, using the same algorithm as Java's "
+        + "<code>String.hashCode()</code>, namely: "
         + "<pre class=\"language-python\">s[0] * (31^(n-1)) + s[1] * (31^(n-2)) + ... + "
-        + "s[n-1]</pre> Hashing of values besides strings is not currently supported.",
+        + "s[n-1]</pre> A class instance hashes as its <code>__hash__</code> result does, or by "
+        + "identity if its class defines neither <code>__hash__</code> nor <code>__eq__</code>.",
     // Deterministic hashing is important for the consistency of builds, hence why we
     // promise a specific algorithm. This is in contrast to Java (Object.hashCode()) and
     // Python, which promise stable hashing only within a given execution of the program.
     parameters = {
-      @Param(
-        name = "value",
-        doc = "String or byte value to hash.",
-        allowedTypes = {
-          @ParamType(type = String.class),
-          @ParamType(type = StarlarkBytes.class),
-        }),
+      @Param(name = "value", doc = "The value to hash."),
     })
   public int hash(Object value) throws EvalException {
-    if (value instanceof StarlarkValue v) {
-      v.checkHashable(); // bytearray is unhashable, as in Python
-    }
+    Starlark.checkHashable(value); // bytearray, list and dict are unhashable, as in Python
     return value.hashCode();
   }
 

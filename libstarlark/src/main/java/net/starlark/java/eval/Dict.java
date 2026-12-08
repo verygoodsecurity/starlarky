@@ -207,7 +207,7 @@ public abstract sealed class Dict<K, V>
   // confused as to which one has the annotation. Fix it and remove "2" suffix.
   public final Object get2(Object key, Object defaultValue, StarlarkThread thread)
       throws EvalException {
-    Object v = get(key);
+    Object v = PythonLookups.get(this, key); // VGS: hash the key even when the dict is empty
     if (v != null) {
       return v;
     }
@@ -216,7 +216,8 @@ public abstract sealed class Dict<K, V>
     // if key is unhashable, instead of returning defaultValue.
     // I think this is a bug: the correct behavior is simply 'return defaultValue'.
     // See https://github.com/bazelbuild/starlark/issues/65.
-    containsKey(thread.getSemantics(), key);
+    // VGS: check hashability without a second lookup, so a key's __hash__ runs once, as in Python.
+    Starlark.checkHashable(key);
 
     return defaultValue;
   }
@@ -578,8 +579,9 @@ public abstract sealed class Dict<K, V>
 
   @Override
   public final Object getIndex(StarlarkSemantics semantics, Object key) throws EvalException {
-    Object v = get(key);
+    Object v = PythonLookups.get(this, key); // VGS: hash the key even when the dict is empty
     if (v == null) {
+      Starlark.checkHashable(key); // VGS: as Python, an unhashable key is a TypeError, not a KeyError
       throw Starlark.errorf("key %s not found in dictionary", Starlark.repr(key, semantics));
     }
     return v;
@@ -588,7 +590,7 @@ public abstract sealed class Dict<K, V>
   @Override
   public final boolean containsKey(StarlarkSemantics semantics, Object key) throws EvalException {
     Starlark.checkHashable(key);
-    return containsKey(key);
+    return PythonLookups.containsKey(this, key); // VGS: hash the key even when the dict is empty
   }
 
   // disallowed java.util.Map update operations
@@ -636,7 +638,8 @@ public abstract sealed class Dict<K, V>
     @Override
     public Object pop(Object key, Object defaultValue, StarlarkThread thread) throws EvalException {
       Starlark.checkMutable(this);
-      Object value = contents.remove(key);
+      // VGS: as CPython's dict.pop, an empty dict does not hash the key.
+      Object value = contents.isEmpty() ? null : contents.remove(key);
       if (value != null) {
         return value;
       }

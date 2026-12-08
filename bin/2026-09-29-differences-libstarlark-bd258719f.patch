@@ -14,6 +14,59 @@ index bba694c4..fc28260b 100644
  public final class CpuProfilerNativeSupportImpl implements CpuProfilerNativeSupport {
  
    static {
+diff --git b/libstarlark/src/main/java/net/starlark/java/eval/Dict.java a/libstarlark/src/main/java/net/starlark/java/eval/Dict.java
+index 4ce35f47..4d0c629c 100644
+--- b/libstarlark/src/main/java/net/starlark/java/eval/Dict.java
++++ a/libstarlark/src/main/java/net/starlark/java/eval/Dict.java
+@@ -207,7 +207,7 @@ public abstract sealed class Dict<K, V>
+   // confused as to which one has the annotation. Fix it and remove "2" suffix.
+   public final Object get2(Object key, Object defaultValue, StarlarkThread thread)
+       throws EvalException {
+-    Object v = get(key);
++    Object v = PythonLookups.get(this, key); // VGS: hash the key even when the dict is empty
+     if (v != null) {
+       return v;
+     }
+@@ -216,7 +216,8 @@ public abstract sealed class Dict<K, V>
+     // if key is unhashable, instead of returning defaultValue.
+     // I think this is a bug: the correct behavior is simply 'return defaultValue'.
+     // See https://github.com/bazelbuild/starlark/issues/65.
+-    containsKey(thread.getSemantics(), key);
++    // VGS: check hashability without a second lookup, so a key's __hash__ runs once, as in Python.
++    Starlark.checkHashable(key);
+ 
+     return defaultValue;
+   }
+@@ -578,8 +579,9 @@ public abstract sealed class Dict<K, V>
+ 
+   @Override
+   public final Object getIndex(StarlarkSemantics semantics, Object key) throws EvalException {
+-    Object v = get(key);
++    Object v = PythonLookups.get(this, key); // VGS: hash the key even when the dict is empty
+     if (v == null) {
++      Starlark.checkHashable(key); // VGS: as Python, an unhashable key is a TypeError, not a KeyError
+       throw Starlark.errorf("key %s not found in dictionary", Starlark.repr(key, semantics));
+     }
+     return v;
+@@ -588,7 +590,7 @@ public abstract sealed class Dict<K, V>
+   @Override
+   public final boolean containsKey(StarlarkSemantics semantics, Object key) throws EvalException {
+     Starlark.checkHashable(key);
+-    return containsKey(key);
++    return PythonLookups.containsKey(this, key); // VGS: hash the key even when the dict is empty
+   }
+ 
+   // disallowed java.util.Map update operations
+@@ -636,7 +638,8 @@ public abstract sealed class Dict<K, V>
+     @Override
+     public Object pop(Object key, Object defaultValue, StarlarkThread thread) throws EvalException {
+       Starlark.checkMutable(this);
+-      Object value = contents.remove(key);
++      // VGS: as CPython's dict.pop, an empty dict does not hash the key.
++      Object value = contents.isEmpty() ? null : contents.remove(key);
+       if (value != null) {
+         return value;
+       }
 diff --git b/libstarlark/src/main/java/net/starlark/java/eval/Eval.java a/libstarlark/src/main/java/net/starlark/java/eval/Eval.java
 index bf7eeac3..f7d089e6 100644
 --- b/libstarlark/src/main/java/net/starlark/java/eval/Eval.java
@@ -428,6 +481,29 @@ index 96c45406..2a6a82d9 100644
      Object value;
      switch (scope) {
        case GLOBAL -> value = getGlobal(name);
+diff --git b/libstarlark/src/main/java/net/starlark/java/eval/Sequence.java a/libstarlark/src/main/java/net/starlark/java/eval/Sequence.java
+index 7031ef67..853056ab 100644
+--- b/libstarlark/src/main/java/net/starlark/java/eval/Sequence.java
++++ a/libstarlark/src/main/java/net/starlark/java/eval/Sequence.java
+@@ -75,16 +75,8 @@ public interface Sequence<E>
+         continue;
+       }
+ 
+-      // The ordered comparison of unequal elements should
+-      // always be nonzero unless compareTo is inconsistent.
+-      int cmp = Starlark.compareUnchecked(xelem, yelem);
+-      if (cmp == 0) {
+-        throw new IllegalStateException(
+-            String.format(
+-                "!(x.equals(y)) yet x.compareTo(y)==%d (x: %s, y: %s)",
+-                cmp, Starlark.type(xelem), Starlark.type(yelem)));
+-      }
+-      return cmp;
++      // VGS: zero for unequal elements is a Python sort tie (neither __lt__ holds), not an error.
++      return Starlark.compareUnchecked(xelem, yelem);
+     }
+     return Integer.compare(x.size(), y.size());
+   }
 diff --git b/libstarlark/src/main/java/net/starlark/java/eval/Starlark.java a/libstarlark/src/main/java/net/starlark/java/eval/Starlark.java
 index 361556d9..dfde8d86 100644
 --- b/libstarlark/src/main/java/net/starlark/java/eval/Starlark.java
@@ -538,6 +614,19 @@ index 1d067d6f..cb42c0cf 100644
      BigInteger zbig = xbig.shiftLeft(yi);
      return StarlarkInt.of(zbig);
    }
+diff --git b/libstarlark/src/main/java/net/starlark/java/eval/StarlarkSet.java a/libstarlark/src/main/java/net/starlark/java/eval/StarlarkSet.java
+index f55c853f..2be615c0 100644
+--- b/libstarlark/src/main/java/net/starlark/java/eval/StarlarkSet.java
++++ a/libstarlark/src/main/java/net/starlark/java/eval/StarlarkSet.java
+@@ -285,7 +285,7 @@ public final class StarlarkSet<E> extends AbstractSet<E>
+ 
+   @Override
+   public boolean containsKey(StarlarkSemantics semantics, Object element) {
+-    return contents.contains(element);
++    return PythonLookups.contains(contents, element); // VGS: hash even when the set is empty
+   }
+ 
+   /** Returns an immutable empty set. */
 diff --git b/libstarlark/src/main/java/net/starlark/java/eval/StarlarkThread.java a/libstarlark/src/main/java/net/starlark/java/eval/StarlarkThread.java
 index 65cfb87a..69dcbd31 100644
 --- b/libstarlark/src/main/java/net/starlark/java/eval/StarlarkThread.java

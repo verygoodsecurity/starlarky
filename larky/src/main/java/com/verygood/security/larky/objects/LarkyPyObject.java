@@ -9,6 +9,7 @@ import com.google.common.collect.Maps;
 import java.util.Map;
 
 import com.verygood.security.larky.modules.types.LarkyCollection;
+import com.verygood.security.larky.modules.types.PyProtocols;
 import com.verygood.security.larky.modules.types.RichComparisons;
 import com.verygood.security.larky.objects.type.LarkyType;
 import com.verygood.security.larky.parser.StarlarkUtil;
@@ -27,6 +28,8 @@ import net.starlark.java.eval.Tuple;
 import net.starlark.java.eval.StarlarkCallable;
 import net.starlark.java.eval.StarlarkSemantics;
 import net.starlark.java.syntax.TokenKind;
+
+import lombok.SneakyThrows;
 
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -200,9 +203,61 @@ public class LarkyPyObject implements
         && typeClass().isSubtypeOf(o.typeClass());
   }
 
+  /**
+   * Hashable as in Python, mutable or not: by the type's {@code __hash__}; by {@link #hashByDefault}
+   * when no class in its MRO defines {@code __hash__} or {@code __eq__}; not at all when {@code
+   * __hash__} is None, set so or because a class defines {@code __eq__} without {@code __hash__}.
+   */
   @Override
-  public int hashCode() {
-    return super.hashCode();
+  public void checkHashable() throws EvalException {
+    if (hashMethod() == Starlark.NONE) {
+      throw Starlark.errorf("unhashable type: '%s'", typeName());
+    }
+    // No __hash__ call here: hashCode() makes the one call Python makes, and its EvalException
+    // reaches the dict or set operation unchanged.
+  }
+
+  /**
+   * By the type's {@code __hash__}, called once per hash as in Python. A failing or ill-typed
+   * {@code __hash__} throws its EvalException through the Java map to the Starlark operation that
+   * hashed this object (every dict, set and {@code hash()} operation declares it).
+   */
+  @Override
+  @SneakyThrows(EvalException.class)
+  public final int hashCode() {
+    Object method = hashMethod();
+    if (method == null || method == Starlark.NONE) {
+      return hashByDefault();
+    }
+    return callHash(method, CurrentEvaluation.requireThread());
+  }
+
+  /** The hash when the type has no {@code __hash__}, consistent with {@link #equalsByDefault}. */
+  protected int hashByDefault() {
+    return System.identityHashCode(this);
+  }
+
+  /**
+   * The {@code __hash__} found along the MRO, as Python sets it: a class that defines {@code __eq__}
+   * but not {@code __hash__} has {@code __hash__ = None}. Null when no class defines either.
+   */
+  @Nullable
+  private Object hashMethod() {
+    for (Object base : typeClass().getMRO()) {
+      Map<String, Object> dict = ((PyObject) base).getInternalDictUnsafe();
+      Object method = dict.get(PyProtocols.__HASH__);
+      if (method != null) {
+        return method;
+      }
+      if (dict.containsKey(PyProtocols.__EQ__)) {
+        return Starlark.NONE;
+      }
+    }
+    return null;
+  }
+
+  private int callHash(Object method, StarlarkThread thread) throws EvalException {
+    return RichComparisons.hashOf(invoke(thread, method, Tuple.of(this), Dict.empty()));
   }
 
   @Override

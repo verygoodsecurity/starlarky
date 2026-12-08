@@ -26,6 +26,10 @@ import net.starlark.java.syntax.TokenKind;
  * RichComparable#equalsByDefault} and the ordering operators fail. Results are reduced to a bool,
  * as every Starlark comparison is. Unlike CPython, {@code ==} and {@code !=} with a {@code None}
  * operand test identity and run no method.
+ *
+ * <p>Lists and tuples are ordered as CPython orders them: by {@code op} on the first pair of
+ * elements that are not {@code ==}, or by length when there is none. A three-way comparison cannot
+ * express this when {@code __lt__} orders neither of two unequal elements first.
  */
 public final class RichComparison {
 
@@ -33,12 +37,18 @@ public final class RichComparison {
 
   /** Whether {@code x op y} is a comparison that {@link #compare} decides. */
   static boolean handles(TokenKind op, Object x, Object y) {
-    return (x instanceof RichComparable || y instanceof RichComparable) && methodName(op) != null;
+    return methodName(op) != null
+        && (x instanceof RichComparable
+            || y instanceof RichComparable
+            || (isOrdering(op) && sameSequenceType(x, y)));
   }
 
   /** {@code x op y} for a comparison operator. */
   public static boolean compare(StarlarkThread thread, TokenKind op, Object x, Object y)
       throws EvalException {
+    if (isOrdering(op) && sameSequenceType(x, y)) {
+      return compareSequences(thread, op, (Sequence<?>) x, (Sequence<?>) y);
+    }
     if ((x == Starlark.NONE || y == Starlark.NONE)
         && (op == TokenKind.EQUALS_EQUALS || op == TokenKind.NOT_EQUALS)) {
       // Starlark has no "is": "x == None" is how scripts test for None, so it runs no method.
@@ -95,6 +105,45 @@ public final class RichComparison {
       return -1;
     }
     return compare(thread, TokenKind.LESS, y, x) ? 1 : 0;
+  }
+
+  /** CPython's {@code list_richcompare} and {@code tuplerichcompare} for an ordering operator. */
+  private static boolean compareSequences(
+      StarlarkThread thread, TokenKind op, Sequence<?> x, Sequence<?> y) throws EvalException {
+    int n = Math.min(x.size(), y.size());
+    try {
+      for (int i = 0; i < n; i++) {
+        Object xelem = x.get(i);
+        Object yelem = y.get(i);
+        if (!equal(thread, xelem, yelem)) {
+          return Starlark.truth(EvalUtils.binaryOp(op, xelem, yelem, thread));
+        }
+      }
+    } catch (StackOverflowError unused) {
+      throw Starlark.errorf(
+          "cannot compare self-referential or overly nested data structures %s and %s",
+          Starlark.reprForErrors(x), Starlark.reprForErrors(y));
+    }
+    int cmp = Integer.compare(x.size(), y.size());
+    switch (op) {
+      case LESS:
+        return cmp < 0;
+      case LESS_EQUALS:
+        return cmp <= 0;
+      case GREATER:
+        return cmp > 0;
+      default:
+        return cmp >= 0;
+    }
+  }
+
+  private static boolean isOrdering(TokenKind op) {
+    return op != TokenKind.EQUALS_EQUALS && op != TokenKind.NOT_EQUALS;
+  }
+
+  private static boolean sameSequenceType(Object x, Object y) {
+    return (x instanceof StarlarkList && y instanceof StarlarkList)
+        || (x instanceof Tuple && y instanceof Tuple);
   }
 
   /** The value's method's result, or null if it has none or it returned NotImplemented. */

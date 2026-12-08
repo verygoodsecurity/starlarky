@@ -125,8 +125,8 @@ public abstract class LarkyDescriptor extends LarkyPyObject implements LarkyBind
   }
 
   @Override
-  public int hashCode() {
-    return super.hashCode();
+  protected int hashByDefault() {
+    return Objects.hash(getClass(), fget);
   }
 
   @Override

@@ -31,6 +31,8 @@ import net.starlark.java.eval.Tuple;
 import net.starlark.java.eval.StarlarkSemantics;
 import net.starlark.java.syntax.TokenKind;
 
+import lombok.SneakyThrows;
+
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -279,34 +281,28 @@ public class SimpleStruct
           || (!definesSpecialMethod(PyProtocols.__HASH__) && definesSpecialMethod(PyProtocols.__EQ__))) {
       throw Starlark.errorf("unhashable type: '%s'", Starlark.type(this));
     }
-    if (definesSpecialMethod(PyProtocols.__HASH__)) {
-      // Report a failing or ill-typed __hash__ here, as an EvalException, rather than from
-      // hashCode(), which the dict calls next and which can only throw unchecked exceptions.
-      callDunderHash();
-    }
+    // No __hash__ call here: hashCode() makes the one call Python makes, and its EvalException
+    // reaches the dict or set operation unchanged.
   }
 
+  /**
+   * By {@code __hash__}, called once per hash as in Python. A failing or ill-typed {@code __hash__}
+   * throws its EvalException through the Java map to the Starlark operation that hashed this
+   * struct (every dict, set and {@code hash()} operation declares it), so it reads as any other
+   * Starlark error.
+   */
   @Override
+  @SneakyThrows(EvalException.class)
   public int hashCode() {
     if (!definesSpecialMethod(PyProtocols.__HASH__)) {
       return System.identityHashCode(this);
     }
-    try {
-      return callDunderHash();
-    } catch (EvalException e) {
-      throw StructBinOp.uncheckedEvalError(e, CurrentEvaluation.currentOrNull());
-    }
+    return callDunderHash();
   }
 
   private int callDunderHash() throws EvalException {
-    Object res = invoke(CurrentEvaluation.requireThread(), fields.get(PyProtocols.__HASH__), Tuple.empty(), Dict.empty());
-    if (res instanceof StarlarkInt) {
-      return res.hashCode();
-    } else if (res instanceof Boolean) {
-      // bool is an int in Python: hash(True) == hash(1)
-      return StarlarkInt.of((Boolean) res ? 1 : 0).hashCode();
-    }
-    throw Starlark.errorf("TypeError: __hash__ method should return an integer");
+    return RichComparisons.hashOf(
+        invoke(CurrentEvaluation.requireThread(), fields.get(PyProtocols.__HASH__), Tuple.empty(), Dict.empty()));
   }
 
   /**

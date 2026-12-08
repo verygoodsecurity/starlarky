@@ -285,7 +285,7 @@ public final class StarlarkSet<E> extends AbstractSet<E>
 
   @Override
   public boolean containsKey(StarlarkSemantics semantics, Object element) {
-    return contents.contains(element);
+    return PythonLookups.contains(contents, element); // VGS: hash even when the set is empty
   }
 
   /** Returns an immutable empty set. */

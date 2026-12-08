@@ -22,6 +22,8 @@ import net.starlark.java.eval.Dict;
 import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.RichComparable;
 import net.starlark.java.eval.RichComparison;
+import net.starlark.java.eval.Starlark;
+import net.starlark.java.eval.StarlarkInt;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.Tuple;
 
@@ -29,7 +31,8 @@ import org.jetbrains.annotations.Nullable;
 
 /**
  * The comparison special methods of Larky objects (class instances and structs), which {@link
- * RichComparison} runs, and the Java {@code equals}/{@code compareTo} built on them.
+ * RichComparison} runs, and the Java {@code equals}/{@code compareTo}/{@code hashCode} built on
+ * them.
  */
 public final class RichComparisons {
 
@@ -77,6 +80,17 @@ public final class RichComparisons {
     } catch (EvalException e) {
       throw StructBinOp.uncheckedEvalError(e, thread);
     }
+  }
+
+  /**
+   * The hash code of a {@code __hash__} result, an int or a bool (an int in Python): that of the
+   * value, so {@code hash(x) == hash(x.__hash__())} as in Python.
+   */
+  public static int hashOf(Object result) throws EvalException {
+    if (result instanceof StarlarkInt || result instanceof Boolean) {
+      return result.hashCode();
+    }
+    throw Starlark.errorf("TypeError: __hash__ method should return an integer");
   }
 
   /** Sort order ({@code sorted}, {@code min}, {@code max}), from {@code <} as Python sorts. */
