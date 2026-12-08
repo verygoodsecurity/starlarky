@@ -1035,7 +1035,7 @@ index d82c42aa..bc293b26 100644
  
    // Materialize kind as a field so its accessor can be non-virtual.
 diff --git b/libstarlark/src/main/java/net/starlark/java/syntax/Lexer.java a/libstarlark/src/main/java/net/starlark/java/syntax/Lexer.java
-index d0609ff9..bbf5c028 100644
+index d0609ff9..ce7bbb0e 100644
 --- b/libstarlark/src/main/java/net/starlark/java/syntax/Lexer.java
 +++ a/libstarlark/src/main/java/net/starlark/java/syntax/Lexer.java
 @@ -33,12 +33,12 @@ final class Lexer {
@@ -1235,7 +1235,7 @@ index d0609ff9..bbf5c028 100644
 +                break;
 +              }
 +              // surrogates are disallowed.
-+              if (Character.MIN_HIGH_SURROGATE <= n && n < Character.MAX_LOW_SURROGATE) {
++              if (Character.MIN_HIGH_SURROGATE <= n && n <= Character.MAX_LOW_SURROGATE) {
 +                error(String.format("invalid Unicode code point U+%04X", n), pos - 1);
 +                setToken(tokenKind, literalStartPos, pos);
 +                setValue(literal.toString());
