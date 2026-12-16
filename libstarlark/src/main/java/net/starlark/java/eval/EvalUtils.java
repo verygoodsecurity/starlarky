@@ -61,6 +61,9 @@ final class EvalUtils {
       throws EvalException {
     StarlarkSemantics semantics = starlarkThread.getSemantics();
     Mutability mu = starlarkThread.mutability();
+    if (RichComparison.handles(op, x, y)) {
+      return RichComparison.compare(starlarkThread, op, x, y); // VGS: __eq__, __lt__, ...
+    }
     switch (op) {
       case PLUS:
         if (x instanceof StarlarkInt) {

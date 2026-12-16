@@ -286,7 +286,6 @@ STATIC	com.verygood.security.larky.modules.re.PyRegexTranslator$UnicodeSets#UNIC
 STATIC	com.verygood.security.larky.modules.re.RegexPattern#COMPILED:com.google.common.cache.Cache	process-wide Guava cache of re2j Patterns (immutable); the cache itself is concurrent
 STATIC	com.verygood.security.larky.modules.re.RegexPattern#PY_COMPILED:com.google.common.cache.Cache	process-wide cache handing the same RegexPattern to every evaluation; RegexPattern has non-final pattern/py fields (see NONFINAL); fix: make them final
 STATIC	com.verygood.security.larky.modules.re.RegexPattern$ByteArrayCharSequence#EMPTY_ARRAY:byte[]	static final array lookup table, written only in <clinit>; contents are mutable
-STATIC	com.verygood.security.larky.modules.types.structs.SimpleStruct#COMPARE_OPNAMES:net.starlark.java.syntax.TokenKind[]	static final array lookup table, written only in <clinit>; contents are mutable
 STATIC	com.verygood.security.larky.modules.urllib.UrllibRequest#CLASS:com.verygood.security.larky.objects.LarkyNativeClass	the definition of a class written in Java: it holds a built-in LarkyType (Origin.BUILTIN, so frozen: __setattr__ and __delattr__ refuse it) whose dictionary of descriptors is filled once in <clinit>
 STATIC	com.verygood.security.larky.modules.utils.ByteArrayUtil#HEX_CHARS:char[]	static final array lookup table, written only in <clinit>; contents are mutable
 STATIC	com.verygood.security.larky.modules.utils.ByteArrayUtil#LATIN1_WHITESPACE:byte[]	static final array lookup table, written only in <clinit>; contents are mutable

@@ -8,6 +8,7 @@ import com.verygood.security.larky.modules.types.LarkyCallable;
 import com.verygood.security.larky.modules.types.LarkyCollection;
 import com.verygood.security.larky.modules.types.LarkyObject;
 import com.verygood.security.larky.modules.types.PyProtocols;
+import com.verygood.security.larky.modules.types.RichComparisons;
 import com.verygood.security.larky.parser.StarlarkUtil;
 import com.verygood.security.larky.runtime.CurrentEvaluation;
 
@@ -18,6 +19,7 @@ import net.starlark.java.eval.Module;
 import net.starlark.java.eval.HasBinary;
 import net.starlark.java.eval.Mutability;
 import net.starlark.java.eval.Printer;
+import net.starlark.java.eval.RichComparable;
 import net.starlark.java.eval.Starlark;
 import net.starlark.java.eval.StarlarkCallable;
 import net.starlark.java.eval.StarlarkFunction;
@@ -33,16 +35,9 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 // A trivial struct-like class with Starlark fields defined by a map.
-public class SimpleStruct implements LarkyCallable, LarkyCollection, HasBinary, Comparable<Object> {
+public class SimpleStruct
+    implements LarkyCallable, LarkyCollection, HasBinary, RichComparable, Comparable<Object> {
 
-  private static final TokenKind[] COMPARE_OPNAMES = new TokenKind[]{
-    TokenKind.LESS,
-    TokenKind.LESS_EQUALS,
-    TokenKind.EQUALS_EQUALS,
-    TokenKind.NOT_EQUALS,
-    TokenKind.GREATER,
-    TokenKind.GREATER_EQUALS
-  };
   final Map<String, Object> fields;
 
   // A struct stores no StarlarkThread: structs live in module globals that outlive (and, once
@@ -244,30 +239,32 @@ public class SimpleStruct implements LarkyCallable, LarkyCollection, HasBinary, 
     return fields.containsKey(name);
   }
 
-  /**
-   * Structs compare by identity unless one of them defines {@code __eq__}, which then decides, as
-   * in Python. An error raised by {@code __eq__} propagates (as an unchecked evaluation error,
-   * since {@code equals} cannot throw {@link EvalException}) instead of reading as "not equal".
-   */
+  /** Identity, then {@code ==}: see {@link RichComparisons#equals}. */
   @Override
   public boolean equals(Object obj) {
-    if (this == obj) {
-      return true;
-    }
-    if (!(obj instanceof SimpleStruct)) {
-      return false;
-    }
-    SimpleStruct other = (SimpleStruct) obj;
-    if (!definesSpecialMethod(PyProtocols.__EQ__) && !other.definesSpecialMethod(PyProtocols.__EQ__)) {
-      return false;
-    }
-    try {
-      return StructBinOp.richComparison(
-        this, obj, PyProtocols.__EQ__, PyProtocols.__EQ__, CurrentEvaluation.requireThread()
-      );
-    } catch (EvalException e) {
-      throw StructBinOp.uncheckedEvalError(e, CurrentEvaluation.currentOrNull());
-    }
+    return RichComparisons.equals(this, obj);
+  }
+
+  @Override
+  public boolean definesComparison(String name) {
+    return definesSpecialMethod(name);
+  }
+
+  @Nullable
+  @Override
+  public Object callComparison(StarlarkThread thread, String name, Object other) throws EvalException {
+    return definesSpecialMethod(name) ? RichComparisons.call(this, thread, name, other) : null;
+  }
+
+  /** Structs have no subtypes. */
+  @Override
+  public boolean isProperSubtypeOf(Object other) {
+    return false;
+  }
+
+  @Override
+  public String typeName() {
+    return StarlarkUtil.richType(this);
   }
 
   /**
@@ -339,55 +336,10 @@ public class SimpleStruct implements LarkyCallable, LarkyCollection, HasBinary, 
     return invoke(thread, callable(), args, kwargs);
   }
 
+  /** Sort order, from {@code <} as Python sorts. */
   @Override
   public int compareTo(@NotNull Object o) {
-    SimpleStruct other = (SimpleStruct) o;
-    Object result;
-    final boolean lt;
-    final boolean gt;
-
-    try {
-      // This code is a bit tricky. If we return null from operatorDispatch,
-      // it most likely not a proper comparison operation.
-      //
-      // To make the IDE happy, we have to do the checks below.
-      result = StructBinOp.operatorDispatch(
-        this,
-        TokenKind.LESS,
-        other,
-        true,
-        CurrentEvaluation.requireThread()
-      );
-      if (result instanceof Boolean) {
-        lt = (boolean) result;
-        if (lt) {
-          return -1;
-        }
-      }
-      result = StructBinOp.operatorDispatch(
-        this,
-        TokenKind.GREATER,
-        other,
-        true,
-        CurrentEvaluation.requireThread()
-      );
-      if (result instanceof Boolean) {
-        gt = (boolean) result;
-        if (gt) {
-          return 1;
-        }
-      }
-      // if result is null, let's throw an Error
-      if (result == null) {
-        throw new RuntimeException(String.format(
-          "unsupported binary operation: %s and %s",
-          this, other
-        ));
-      }
-    } catch (EvalException e) {
-      throw new RuntimeException(e);
-    }
-    return 0;
+    return RichComparisons.compareTo(this, o);
   }
 
 }

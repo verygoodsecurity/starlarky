@@ -9,9 +9,7 @@ import com.google.common.collect.Maps;
 import java.util.Map;
 
 import com.verygood.security.larky.modules.types.LarkyCollection;
-import com.verygood.security.larky.modules.types.PyProtocols;
-import com.verygood.security.larky.modules.types.structs.StructBinOp;
-import com.verygood.security.larky.objects.type.BinaryOpHelper;
+import com.verygood.security.larky.modules.types.RichComparisons;
 import com.verygood.security.larky.objects.type.LarkyType;
 import com.verygood.security.larky.parser.StarlarkUtil;
 
@@ -22,8 +20,8 @@ import net.starlark.java.eval.Dict;
 import net.starlark.java.eval.EvalException;
 import net.starlark.java.eval.HasBinary;
 import net.starlark.java.eval.Printer;
+import net.starlark.java.eval.RichComparable;
 import net.starlark.java.eval.Starlark;
-import net.starlark.java.eval.StarlarkEvalWrapper;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.eval.Tuple;
 import net.starlark.java.eval.StarlarkCallable;
@@ -38,7 +36,8 @@ public class LarkyPyObject implements
   PyObject,
     Comparable<LarkyPyObject>,
     LarkyCollection,
-    HasBinary
+    HasBinary,
+    RichComparable
 {
 
   private final LarkyType.Origin origin;
@@ -166,95 +165,39 @@ public class LarkyPyObject implements
     this.__dict__.putEntry((String) key, value);
   }
 
+  /** Sort order, from {@code <} as Python sorts. */
   @Override
   public int compareTo(@NotNull LarkyPyObject o) {
-    Object result;
-    final boolean lt;
-    final boolean gt;
-
-    try {
-      // This code is a bit tricky. If we return null from operatorDispatch,
-      // it most likely not a proper comparison operation.
-      //
-      // To make the IDE happy, we have to do the checks below.
-      result = BinaryOpHelper.operatorDispatch(
-        this,
-        TokenKind.LESS,
-        o,
-        true,
-        CurrentEvaluation.requireThread()
-      );
-      if (result instanceof Boolean) {
-        lt = (boolean) result;
-        if (lt) {
-          return -1;
-        }
-      }
-      result = BinaryOpHelper.operatorDispatch(
-        this,
-        TokenKind.GREATER,
-        o,
-        true,
-        CurrentEvaluation.requireThread()
-      );
-      if (result instanceof Boolean) {
-        gt = (boolean) result;
-        if (gt) {
-          return 1;
-        }
-      }
-      // if result is null, let's throw an Error
-      if (result == null) {
-        throw Starlark.errorf(
-          String.format(
-          "unsupported binary operation: %s and %s",
-          this, o
-        ));
-      }
-    } catch (EvalException e) {
-      throw new StarlarkEvalWrapper.Exc.RuntimeEvalException(e, null);
-    }
-    return 0;
+    return RichComparisons.compareTo(this, o);
   }
 
-
+  /** Identity, then {@code ==}: see {@link RichComparisons#equals}. */
   @Override
   public boolean equals(Object obj) {
-    if (!(obj instanceof LarkyPyObject)) {
-      return false;
-    }
-    if (this == obj) {
-      return true;
-    }
-
-    // Objects compare by identity unless one of them has an __eq__, which then decides. An error
-    // raised by __eq__ propagates (as an unchecked evaluation error, since equals() cannot throw
-    // EvalException) instead of reading as "not equal", as in Python. Only running an __eq__ needs
-    // an evaluation: without one, objects that have none still compare by identity, and an __eq__
-    // fails closed (IllegalStateException), as struct callbacks do; hosts run it through
-    // StarlarkInterop.
-    StarlarkThread thread = CurrentEvaluation.currentOrNull();
-    if (thread == null) {
-      if (!definesEq(this) && !definesEq((LarkyPyObject) obj)) {
-        return false;
-      }
-      thread = CurrentEvaluation.requireThread();
-    }
-    if (this.getField(PyProtocols.__EQ__, thread) == null
-          && ((LarkyPyObject) obj).getField(PyProtocols.__EQ__, thread) == null) {
-      return false;
-    }
-    try {
-      return BinaryOpHelper.richComparison(this, obj, PyProtocols.__EQ__, PyProtocols.__EQ__, thread);
-    } catch (EvalException e) {
-      throw StructBinOp.uncheckedEvalError(e, thread);
-    }
+    return RichComparisons.equals(this, obj);
   }
 
-  // Whether an __eq__ would run, found without a thread: getField binds methods, which needs one.
-  private static boolean definesEq(LarkyPyObject value) {
-    return value.typeClass().lookup(PyProtocols.__EQ__) != null
-        || value.getInternalDictUnsafe().containsKey(PyProtocols.__EQ__);
+  /**
+   * Whether the object or its type has the special method {@code name}. Found without a thread
+   * ({@link #getField} binds methods, which needs one) and, as in Python's special method lookup,
+   * without {@code __getattr__}.
+   */
+  @Override
+  public boolean definesComparison(String name) {
+    return typeClass().lookup(name) != null || getInternalDictUnsafe().containsKey(name);
+  }
+
+  @Nullable
+  @Override
+  public Object callComparison(StarlarkThread thread, String name, Object other) throws EvalException {
+    return definesComparison(name) ? RichComparisons.call(this, thread, name, other) : null;
+  }
+
+  @Override
+  public boolean isProperSubtypeOf(Object other) {
+    return other instanceof LarkyPyObject o
+        && typeClass() != o.typeClass()
+        && typeClass().isSubtypeOf(o.typeClass());
   }
 
   @Override
