@@ -470,7 +470,7 @@ final class Lexer {
                 break;
               }
               // surrogates are disallowed.
-              if (Character.MIN_HIGH_SURROGATE <= n && n < Character.MAX_LOW_SURROGATE) {
+              if (Character.MIN_HIGH_SURROGATE <= n && n <= Character.MAX_LOW_SURROGATE) {
                 error(String.format("invalid Unicode code point U+%04X", n), pos - 1);
                 setToken(tokenKind, literalStartPos, pos);
                 setValue(literal.toString());
