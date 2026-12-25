@@ -172,7 +172,7 @@ jobs:
   attach-to-release:
     name: Attach to release
     needs: build
-    if: ${{ github.ref_type == 'tag' }}
+    if: github.repository == 'verygoodsecurity/starlarky' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -206,7 +206,7 @@ jobs:
     env:
       IMAGE: ghcr.io/${{ github.repository_owner }}/larky
       # push only for a release tag such as v1.2.3; pre-release tags (v1.2.3-awg.1) and other runs only build
-      PUBLISH: ${{ github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-') }}
+      PUBLISH: ${{ github.repository == 'verygoodsecurity/starlarky' && github.ref_type == 'tag' && startsWith(github.ref_name, 'v') && !contains(github.ref_name, '-') }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7

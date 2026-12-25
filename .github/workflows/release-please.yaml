@@ -8,6 +8,7 @@ on:
 
 jobs:
   release-please:
+    if: github.repository == 'verygoodsecurity/starlarky'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3

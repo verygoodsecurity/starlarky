@@ -133,7 +133,7 @@ jobs:
 
   attach-assets:
     needs: [build, build-py]
-    if: ${{ github.ref_type == 'tag' }}
+    if: github.repository == 'verygoodsecurity/starlarky' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -189,7 +189,7 @@ jobs:
     # Consumers resolve com.verygood.security:larky and net.starlark.java:libstarlark from
     # maven.pkg.github.com/verygoodsecurity/starlarky; without this, a release only gets its
     # binary and wheel.
-    if: ${{ github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' }}
+    if: github.repository == 'verygoodsecurity/starlarky' && (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     permissions:
       contents: read
